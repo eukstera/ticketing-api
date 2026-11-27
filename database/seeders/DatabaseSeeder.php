@@ -19,7 +19,7 @@ class DatabaseSeeder extends Seeder
     {
         $this->call([
             ReferenceDataSeeder::class,
-            DefaultAccountSeeder::class,
+            // DefaultAccountSeeder::class,
         ]);
     }
 }
