@@ -15,12 +15,25 @@ jobs:
           function Run($c) { Invoke-Expression $c; if ($LASTEXITCODE -ne 0) { throw "FAILED: $c" } }
 
           cd C:\nginx\www\TicketingSystem-API         # <-- change this to your project folder
-          Run "php artisan down --render='errors::503'"
-          Run "git pull origin main"
-          Run "composer install --no-dev --optimize-autoloader"
-          # Run "npm ci"
-          # Run "npm run build"
-          Run "php artisan migrate --force"
-          Run "php artisan optimize:clear"
-          Run "php artisan optimize"
-          Run "php artisan up"
+
+          try {
+            Run "php artisan down --render='errors::503'"
+            Run "git pull origin main"
+            Run "composer install --no-dev --optimize-autoloader"
+            # Run "npm ci"
+            # Run "npm run build"
+            Run "php artisan migrate --force"
+            Run "php artisan optimize:clear"
+
+            # A cache file that the web server's PHP still holds open cannot be replaced on Windows
+            # ("rename(...services.php): Access is denied"). Delete the generated files first so
+            # optimize writes them fresh. They are rebuilt on every deploy; bootstrap/cache/.gitignore stays.
+            Get-ChildItem -Path "bootstrap\cache" -File | Where-Object { $_.Extension -in '.php', '.tmp' } | Remove-Item -Force -ErrorAction Continue
+
+            Run "php artisan optimize"
+          }
+          finally {
+            # Always leave maintenance mode, even when a step above failed, so a failed deploy
+            # can never leave the API down. The job still ends red, so the failure is not hidden.
+            php artisan up
+          }
