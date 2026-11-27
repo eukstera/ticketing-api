@@ -46,6 +46,24 @@
 <div class="page break">
     {!! $image($img['header_job_order'], 72, 37, 1092) !!}
 
+    {{-- Document code row, ISO header style: one boxed row of three cells in the band under the header
+         picture (about 45% / 30% / 25%), as wide as the form's frame. Labels are normal weight, values bold; the text shrinks only when a value is long. --}}
+    @php
+        $codeFont = 'font-family: Helvetica, Arial, sans-serif;';
+        $codeCells = [
+            [82, 566, 'Document Code: ', $esc($code['document_code']), mb_strlen('Document Code: '.$code['document_code'])],
+            [566, 888, 'Effectivity Date: ', $esc($code['effectivity_date']), mb_strlen('Effectivity Date: '.$code['effectivity_date'])],
+            [888, 1157, 'Page ', '1</b> of <b>2', 11],
+        ];
+    @endphp
+    {!! $rect(82, 170, 1157, 194, 0.6) !!}
+    {!! $vline(566, 170, 194, 0.6) !!}
+    {!! $vline(888, 170, 194, 0.6) !!}
+    @foreach ($codeCells as [$x1, $x2, $caption, $value, $length])
+        @php $size = round(min(9.0, (($x2 - $x1) - 20) * $k / (0.58 * max($length, 1))), 2); @endphp
+        {!! $text($x1 + 10, 182, $caption.'<b>'.$value.'</b>', $size, $codeFont, 'l', $x2 - $x1 - 10) !!}
+    @endforeach
+
     {!! $text(620, 222, 'IT JOB REQUEST FORM', 11.5, 'font-weight:bold;', 'c') !!}
     {!! $text(616, 259, 'Kindly fill out this form completely. For Long Term tasks or  will require more than 7 days of', 9.8, 'font-style:italic;', 'c', 1100) !!}
     {!! $text(616, 288, 'completion, create and <u>retain a duplicate copy</u> of this form.', 9.8, 'font-style:italic;', 'c', 1100) !!}

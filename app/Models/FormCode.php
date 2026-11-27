@@ -25,6 +25,23 @@ class FormCode extends Model
         self::JOB_ORDER_BLANK => ['document_code' => 'GBTRGHSC-ICTS-04-0004-0000', 'effectivity_date' => '(TBA)'],
     ];
 
+    /**
+     * The code and effectivity date to print for a form. Read from the table on every call (never
+     * cached), so an edit in Admin shows on the very next download; the defaults cover a missing row.
+     *
+     * @return array{document_code: string, effectivity_date: string}
+     */
+    public static function printed(string $key): array
+    {
+        $defaults = self::DEFAULTS[$key] ?? self::DEFAULTS[self::JOB_ORDER];
+        $row = self::query()->where('key', $key)->first();
+
+        return [
+            'document_code' => (string) ($row->document_code ?? $defaults['document_code']),
+            'effectivity_date' => (string) ($row->effectivity_date ?? $defaults['effectivity_date']),
+        ];
+    }
+
     protected $fillable = [
         'document_code',
         'effectivity_date',

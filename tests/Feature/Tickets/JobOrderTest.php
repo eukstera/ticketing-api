@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Tickets;
 
+use App\Models\FormCode;
 use App\Models\Ticket;
 use App\Models\TicketDateActivity;
 use App\Models\TicketIT;
@@ -344,8 +345,7 @@ class JobOrderTest extends ApiTestCase
         $names = fn (ZipArchive $zip) => collect(range(0, $zip->numFiles - 1))->map(fn ($i) => $zip->getNameIndex($i))->sort()->values()->all();
         $this->assertSame($names($template), $names($output));
 
-        // the header picture is edited too: its control box text is drawn from form_codes (JobOrderHeaderTest)
-        $edited = ['xl/sharedStrings.xml', 'xl/styles.xml', self::SHEET_1, self::SHEET_2, 'xl/workbook.xml', JobOrderFormBuilder::HEADER_PART];
+        $edited = ['xl/sharedStrings.xml', 'xl/styles.xml', self::SHEET_1, self::SHEET_2, 'xl/workbook.xml'];
         foreach ($names($template) as $name) {
             if (in_array($name, $edited, true)) {
                 continue;
@@ -386,7 +386,7 @@ class JobOrderTest extends ApiTestCase
         $before = $this->templateCells(self::SHEET_1);
         $after = $this->cells($path, self::SHEET_1);
 
-        $allowed = ['E4', 'E5', 'E6', 'C13', 'C14', 'C15', 'M5', 'M6', 'M7', 'M10', 'N9', 'N12', 'A18', 'C20', 'C21', 'K25', 'K26', 'K27', 'K28', 'K29', 'K30', 'K31', 'L31', 'C35', 'J35', 'J38'];
+        $allowed = ['A1', 'H1', 'N1', 'E4', 'E5', 'E6', 'C13', 'C14', 'C15', 'M5', 'M6', 'M7', 'M10', 'N9', 'N12', 'A18', 'C20', 'C21', 'K25', 'K26', 'K27', 'K28', 'K29', 'K30', 'K31', 'L31', 'C35', 'J35', 'J38'];
         foreach (array_keys(array_diff_assoc($after, $before)) as $ref) {
             $this->assertContains($ref, $allowed, "{$ref} was changed unexpectedly");
         }
@@ -430,6 +430,7 @@ class JobOrderTest extends ApiTestCase
         return view('job-order.pdf', [
             'd' => JobOrderData::fromTicket($ticket->fresh()),
             'img' => ['header_job_order' => $pixel, 'header_survey' => $pixel, 'form_code_survey' => $pixel, 'smiley' => array_fill(0, 5, $pixel)],
+            'code' => FormCode::printed(FormCode::JOB_ORDER),
         ])->render();
     }
 

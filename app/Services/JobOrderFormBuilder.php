@@ -15,15 +15,13 @@ use ZipArchive;
  *
  * The template is patched in place: only the text of the JO number, a set of
  * value cells and a few appended styles change. Every other part of the zip
- * (smiley drawings, print setup) is carried over untouched. The one exception is the header
- * picture, which gets the form code and effectivity date drawn into its control box.
+ * (header pictures, smiley drawings, print setup) is carried over untouched. Row 1, the empty band
+ * between the page header picture and the title, gets one bordered row of three merged cells: the
+ * document code, the effectivity date (both read from form_codes) and the page number.
  */
 class JobOrderFormBuilder
 {
     public const TEMPLATE = 'templates/jo-form.xlsx';
-
-    /** The header picture: letterhead plus the empty control box that JobOrderHeader fills in. */
-    public const HEADER_PART = 'xl/media/image1.png';
 
     private const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 
@@ -32,6 +30,9 @@ class JobOrderFormBuilder
     private const SHEET_JOB_ORDER = 'xl/worksheets/sheet1.xml';
 
     private const SHEET_SURVEY = 'xl/worksheets/sheet2.xml';
+
+    /** The three cells of the code row (ISO header style) across columns A to P, about 43% / 30% / 26% of the width. */
+    private const CODE_ROW_CELLS = ['A1:G1', 'H1:M1', 'N1:P1'];
 
     /** Box cell style: bold, centred, boxed. */
     private const TICK_STYLE = 17;
@@ -73,14 +74,12 @@ class JobOrderFormBuilder
                 throw new RuntimeException('The job order template could not be opened.');
             }
 
-            // The control box text (form code, effectivity date) is drawn fresh from form_codes on every download.
-            $zip->addFromString(self::HEADER_PART, app(JobOrderHeader::class)->png(FormCode::JOB_ORDER));
             $zip->addFromString('xl/sharedStrings.xml', $this->patchJobOrderNumber($this->part($zip, 'xl/sharedStrings.xml'), $data->number));
 
             [$styles, $styleIds] = $this->patchStyles($this->part($zip, 'xl/styles.xml'));
             $zip->addFromString('xl/styles.xml', $styles);
 
-            $zip->addFromString(self::SHEET_JOB_ORDER, $this->patchJobOrderSheet($this->part($zip, self::SHEET_JOB_ORDER), $this->cells($data, $styleIds)));
+            $zip->addFromString(self::SHEET_JOB_ORDER, $this->patchJobOrderSheet($this->part($zip, self::SHEET_JOB_ORDER), $this->cells($data, $styleIds), $styleIds['code_row'], FormCode::printed(FormCode::JOB_ORDER)));
             $zip->addFromString(self::SHEET_SURVEY, $this->part($zip, self::SHEET_SURVEY, fn (string $xml) => str_replace(' tabSelected="1"', '', $xml)));
             $zip->addFromString('xl/workbook.xml', $this->part($zip, 'xl/workbook.xml', fn (string $xml) => str_replace('activeTab="1"', 'activeTab="0"', $xml)));
 
@@ -187,7 +186,47 @@ class JobOrderFormBuilder
             return $xfs->getElementsByTagNameNS(self::NS, 'xf')->length - 1;
         };
 
+        $codeFont = $doc->createElementNS(self::NS, 'font');
+        foreach ([['sz', 'val', '9'], ['name', 'val', 'Arial'], ['family', 'val', '2']] as [$tag, $attribute, $value]) {
+            $part = $doc->createElementNS(self::NS, $tag);
+            $part->setAttribute($attribute, $value);
+            $codeFont->appendChild($part);
+        }
+        $fonts->appendChild($codeFont);
+        $fonts->setAttribute('count', (string) $fonts->getElementsByTagNameNS(self::NS, 'font')->length);
+        $codeFontId = $fonts->getElementsByTagNameNS(self::NS, 'font')->length - 1;
+
+        $borders = $doc->getElementsByTagNameNS(self::NS, 'borders')->item(0);
+        $border = $doc->createElementNS(self::NS, 'border');
+        foreach (['left', 'right', 'top', 'bottom'] as $side) {
+            $edge = $doc->createElementNS(self::NS, $side);
+            $edge->setAttribute('style', 'thin');
+            $color = $doc->createElementNS(self::NS, 'color');
+            $color->setAttribute('auto', '1');
+            $edge->appendChild($color);
+            $border->appendChild($edge);
+        }
+        $border->appendChild($doc->createElementNS(self::NS, 'diagonal'));
+        $borders->appendChild($border);
+        $borders->setAttribute('count', (string) $borders->getElementsByTagNameNS(self::NS, 'border')->length);
+        $codeBorderId = $borders->getElementsByTagNameNS(self::NS, 'border')->length - 1;
+
+        $codeXf = $doc->createElementNS(self::NS, 'xf');
+        foreach (['numFmtId' => '0', 'fontId' => (string) $codeFontId, 'fillId' => '0', 'borderId' => (string) $codeBorderId, 'xfId' => '0',
+            'applyFont' => '1', 'applyBorder' => '1', 'applyAlignment' => '1'] as $name => $value) {
+            $codeXf->setAttribute($name, $value);
+        }
+        $alignment = $doc->createElementNS(self::NS, 'alignment');
+        foreach (['horizontal' => 'left', 'vertical' => 'center', 'indent' => '1', 'shrinkToFit' => '1'] as $name => $value) {
+            $alignment->setAttribute($name, $value);
+        }
+        $codeXf->appendChild($alignment);
+        $xfs->appendChild($codeXf);
+        $xfs->setAttribute('count', (string) $xfs->getElementsByTagNameNS(self::NS, 'xf')->length);
+        $codeXfId = $xfs->getElementsByTagNameNS(self::NS, 'xf')->length - 1;
+
         $ids = [
+            'code_row' => $codeXfId,
             'date_line' => $addXf(78, $addFont(19), null),
             'name_line' => $addXf(73, $addFont(10), null),
             'detail_first' => $addXf(76, null, 'left'),
@@ -200,9 +239,10 @@ class JobOrderFormBuilder
     /**
      * @param  array<string, array{0: string, 1: ?int}>  $cells  ref => [text, style id]
      */
-    private function patchJobOrderSheet(string $xml, array $cells): string
+    private function patchJobOrderSheet(string $xml, array $cells, int $codeStyle, array $code): string
     {
         $doc = $this->load($xml);
+        $this->addCodeRow($doc, $codeStyle, $code);
         $index = [];
 
         foreach ($doc->getElementsByTagNameNS(self::NS, 'c') as $cell) {
@@ -223,6 +263,82 @@ class JobOrderFormBuilder
         $view->setAttribute('tabSelected', '1');
 
         return $doc->saveXML();
+    }
+
+    /**
+     * Row 1 is empty in the template (default height, no row element), so adding it moves nothing. It
+     * holds three bordered, merged cells: "Document Code: <code>", "Effectivity Date: <date>" and
+     * "Page 1 of 2". Labels are normal weight and values bold, as in the ISO document headers. Every
+     * cell of the row carries the border so the merged cells are boxed on all sides.
+     *
+     * @param  array{document_code: string, effectivity_date: string}  $code
+     */
+    private function addCodeRow(DOMDocument $doc, int $style, array $code): void
+    {
+        $texts = [
+            ['Document Code: ', $code['document_code']],
+            ['Effectivity Date: ', $code['effectivity_date']],
+            ['Page ', '1', ' of ', '2'],
+        ];
+
+        $row = $doc->createElementNS(self::NS, 'row');
+        $row->setAttribute('r', '1');
+        $row->setAttribute('spans', '1:23');
+        $row->setAttribute('ht', '15');
+        $row->setAttribute('customHeight', '1');
+
+        $firstCells = [];
+        foreach (self::CODE_ROW_CELLS as $position => $range) {
+            $firstCells[explode(':', $range)[0]] = $texts[$position];
+        }
+
+        foreach (range('A', 'P') as $column) {
+            $cell = $doc->createElementNS(self::NS, 'c');
+            $cell->setAttribute('r', $column.'1');
+            $cell->setAttribute('s', (string) $style);
+
+            if (isset($firstCells[$column.'1'])) {
+                $cell->setAttribute('t', 'inlineStr');
+                $inline = $doc->createElementNS(self::NS, 'is');
+
+                foreach ($firstCells[$column.'1'] as $index => $part) {
+                    $run = $doc->createElementNS(self::NS, 'r');
+                    $properties = $doc->createElementNS(self::NS, 'rPr');
+
+                    if ($index % 2 === 1) {
+                        $properties->appendChild($doc->createElementNS(self::NS, 'b'));
+                    }
+
+                    foreach ([['sz', '9'], ['rFont', 'Arial']] as [$tag, $value]) {
+                        $property = $doc->createElementNS(self::NS, $tag);
+                        $property->setAttribute('val', $value);
+                        $properties->appendChild($property);
+                    }
+
+                    $string = $doc->createElementNS(self::NS, 't');
+                    $string->setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
+                    $string->appendChild($doc->createTextNode($part));
+                    $run->appendChild($properties);
+                    $run->appendChild($string);
+                    $inline->appendChild($run);
+                }
+
+                $cell->appendChild($inline);
+            }
+
+            $row->appendChild($cell);
+        }
+
+        $sheetData = $doc->getElementsByTagNameNS(self::NS, 'sheetData')->item(0);
+        $sheetData->insertBefore($row, $sheetData->firstChild);
+
+        $merges = $doc->getElementsByTagNameNS(self::NS, 'mergeCells')->item(0);
+        foreach (self::CODE_ROW_CELLS as $range) {
+            $merge = $doc->createElementNS(self::NS, 'mergeCell');
+            $merge->setAttribute('ref', $range);
+            $merges->appendChild($merge);
+        }
+        $merges->setAttribute('count', (string) $merges->getElementsByTagNameNS(self::NS, 'mergeCell')->length);
     }
 
     private function setText(DOMDocument $doc, DOMElement $cell, string $text): void
