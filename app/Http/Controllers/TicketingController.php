@@ -563,6 +563,7 @@ class TicketingController extends Controller
             ->join('users', 'users.id', 'ticket_date_activities.user_id')
             ->join('tickets', 'tickets.id', 'ticket_date_activities.ticket_id')
             ->where('tickets.department', $department)
+            ->whereNull('tickets.deleted_at')
             ->where('date_categories.category', 'Completed Date')
             ->whereBetween('ticket_date_activities.created_at', [$start, $end])
             ->selectRaw('users.id, users.first_name, users.last_name, count(distinct ticket_date_activities.ticket_id) as completed_count')

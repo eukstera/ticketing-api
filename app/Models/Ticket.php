@@ -8,17 +8,19 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Carbon;
 
 /**
  * The central model: a job request. It owns the IT or Engineering detail row, the timeline
  * (ticket_date_activities), comments, devices and the completion confirmation. The SLA helpers (dueAt,
  * dueAtWithin, isPastDue, clockStartedAt) work on the working-day calendar. Use the timeline
- * activities, not updated_at, to learn when something happened.
+ * activities, not updated_at, to learn when something happened. Soft deleted (deleted_at, deleted_by,
+ * delete_reason) tickets drop out of every Eloquent query; raw joins must add whereNull('tickets.deleted_at').
  */
 class Ticket extends Model
 {
-    use HasFactory;
+    use HasFactory, SoftDeletes;
 
     protected $table = 'tickets';
 
@@ -48,6 +50,11 @@ class Ticket extends Model
     public function ticketStatus(): BelongsTo
     {
         return $this->belongsTo(Status::class, 'status_id');
+    }
+
+    public function deletedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'deleted_by');
     }
 
     public function priority(): BelongsTo

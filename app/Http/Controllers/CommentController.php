@@ -76,6 +76,8 @@ class CommentController extends Controller
      */
     public function updateComment(UpdateCommentRequest $request, Comment $comment): JsonResponse
     {
+        abort_if($comment->ticket === null, 404);
+
         $response = Gate::forUser($request->user())->inspect('update', $comment);
 
         if ($response->denied()) {
@@ -97,6 +99,8 @@ class CommentController extends Controller
      */
     public function destroy(Request $request, Comment $comment): JsonResponse
     {
+        abort_if($comment->ticket === null, 404);
+
         $user = $request->user();
         $isAuthor = (int) $comment->user_id === $user->id;
 

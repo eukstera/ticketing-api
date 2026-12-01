@@ -26,7 +26,7 @@ class PublicConfirmationController extends Controller
     public function show(string $token): JsonResponse
     {
         try {
-            $confirmation = $this->confirmations->findByToken($token);
+            $confirmation = $this->find($token);
 
             if ($confirmation->hasExpired()) {
                 throw new ConfirmationException('This confirmation link has expired.', 410);
@@ -41,7 +41,7 @@ class PublicConfirmationController extends Controller
     public function confirm(Request $request, string $token): JsonResponse
     {
         return $this->act(fn () => $this->confirmations->confirm(
-            $this->confirmations->findByToken($token),
+            $this->find($token),
             TicketConfirmation::CHANNEL_EMAIL,
             $request,
         ), 'Thank you. The ticket is confirmed.');
@@ -51,7 +51,7 @@ class PublicConfirmationController extends Controller
     {
         return $this->act(function () use ($request, $token) {
             [$disputed, $logs] = $this->confirmations->dispute(
-                $this->confirmations->findByToken($token),
+                $this->find($token),
                 TicketConfirmation::CHANNEL_EMAIL,
                 $request->validated('reason'),
                 $request,
@@ -68,7 +68,7 @@ class PublicConfirmationController extends Controller
     public function survey(ConfirmationSurveyRequest $request, string $token): JsonResponse
     {
         try {
-            $confirmation = $this->confirmations->findByToken($token);
+            $confirmation = $this->find($token);
 
             $this->confirmations->submitSurvey(
                 $confirmation,
@@ -81,6 +81,20 @@ class PublicConfirmationController extends Controller
         }
 
         return $this->success('Thank you for your feedback', [], 201);
+    }
+
+    /**
+     * The confirmation behind the link. The link of a deleted ticket is not valid anymore.
+     */
+    private function find(string $token): TicketConfirmation
+    {
+        $confirmation = $this->confirmations->findByToken($token);
+
+        if ($confirmation->ticket === null) {
+            throw new ConfirmationException('This link is not valid.', 404);
+        }
+
+        return $confirmation;
     }
 
     /**

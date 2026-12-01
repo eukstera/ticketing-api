@@ -25,6 +25,7 @@ class AutoCloseConfirmations extends Command
 
         TicketConfirmation::query()
             ->where('state', TicketConfirmation::PENDING)
+            ->whereHas('ticket')
             ->where('expires_at', '<=', now())
             ->orderBy('id')
             ->each(function (TicketConfirmation $confirmation) use ($confirmations, &$closed) {

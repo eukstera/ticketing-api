@@ -29,6 +29,7 @@ class RetryTicketMails extends Command
 
         TicketMailLog::query()
             ->with('confirmation')
+            ->whereHas('ticket')
             ->whereIn('status', [TicketMailLog::PENDING, TicketMailLog::FAILED])
             ->where('next_attempt_at', '<=', now())
             ->orderBy('id')

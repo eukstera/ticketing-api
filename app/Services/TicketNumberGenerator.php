@@ -68,13 +68,14 @@ class TicketNumberGenerator
     }
 
     /**
-     * Seeds a new counter from tickets created before the counter existed.
+     * Seeds a new counter from tickets created before the counter existed. Deleted tickets count too,
+     * so a number is never reused.
      */
     private function highestExistingNumber(int $year, int $month): int
     {
         $monthStr = str_pad((string) $month, 2, '0', STR_PAD_LEFT);
 
-        return Ticket::where('ticket_number', 'like', "{$monthStr}-%-{$year}")
+        return Ticket::withTrashed()->where('ticket_number', 'like', "{$monthStr}-%-{$year}")
             ->pluck('ticket_number')
             ->map(fn (string $number) => (int) (explode('-', $number)[1] ?? 0))
             ->max() ?? 0;

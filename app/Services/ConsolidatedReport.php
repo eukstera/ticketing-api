@@ -398,6 +398,7 @@ class ConsolidatedReport
             'requesting_areas' => $detailsModel::query()
                 ->join('tickets', 'tickets.id', '=', (new $detailsModel)->getTable().'.ticket_id')
                 ->where('tickets.department', $departmentId)
+                ->whereNull('tickets.deleted_at')
                 ->whereNotNull('name_of_area')->where('name_of_area', '!=', '')
                 ->distinct()->orderBy('name_of_area')->pluck('name_of_area')
                 ->map(fn (string $area) => ['id' => $area, 'name' => $area])->all(),

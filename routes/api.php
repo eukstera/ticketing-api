@@ -14,6 +14,7 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BlankJobOrderController;
 use App\Http\Controllers\CommentController;
 use App\Http\Controllers\ConsolidatedReportController;
+use App\Http\Controllers\DeletedTicketController;
 use App\Http\Controllers\FalseAlarmController;
 use App\Http\Controllers\FillBlankJobOrderController;
 use App\Http\Controllers\JobOrderController;
@@ -73,6 +74,11 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/admin/users/{user}', [AdminUserController::class, 'show']);
         Route::patch('/admin/users/{user}', [AdminUserController::class, 'update']);
         Route::delete('/admin/users/{user}', [AdminUserController::class, 'destroy']);
+
+        // soft delete of tickets: delete, restore and the deleted list
+        Route::delete('/tickets/{ticket}', [DeletedTicketController::class, 'destroy'])->where('ticket', '[0-9]+');
+        Route::post('/tickets/{id}/restore', [DeletedTicketController::class, 'restore'])->where('id', '[0-9]+');
+        Route::get('/admin/deleted-tickets', [DeletedTicketController::class, 'index']);
     });
 
     Route::middleware('throttle:profile')->group(function () {
