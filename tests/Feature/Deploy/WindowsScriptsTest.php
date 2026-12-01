@@ -16,6 +16,8 @@ class WindowsScriptsTest extends TestCase
         return [
             'install' => ['deploy/windows/install-scheduler-service.ps1'],
             'uninstall' => ['deploy/windows/uninstall-scheduler-service.ps1'],
+            'install worker' => ['deploy/windows/install-queue-worker-service.ps1'],
+            'uninstall worker' => ['deploy/windows/uninstall-queue-worker-service.ps1'],
         ];
     }
 

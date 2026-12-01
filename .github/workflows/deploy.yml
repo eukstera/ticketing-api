@@ -31,6 +31,9 @@ jobs:
             Get-ChildItem -Path "bootstrap\cache" -File | Where-Object { $_.Extension -in '.php', '.tmp' } | Remove-Item -Force -ErrorAction Continue
 
             Run "php artisan optimize"
+
+            # Tell a running queue worker (if the mail worker service is installed) to restart on the new code.
+            Run "php artisan queue:restart"
           }
           finally {
             # Always leave maintenance mode, even when a step above failed, so a failed deploy

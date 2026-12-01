@@ -87,13 +87,23 @@ class CompletionConfirmationService
     }
 
     /**
-     * Sends the email once the HTTP response has gone out; no queue worker is needed.
+     * Sends the email. By default (TICKET_MAIL_DELIVERY=after_response) it runs right after the HTTP
+     * response with no queue worker; with TICKET_MAIL_DELIVERY=queue it is pushed to the queue so the
+     * request never waits for the mail server. Either way a failure is logged and retried by the scheduler.
      */
     public function dispatchMail(?TicketMailLog $log, ?string $token = null): void
     {
-        if ($log !== null) {
-            SendTicketMail::dispatchAfterResponse($log->id, $token);
+        if ($log === null) {
+            return;
         }
+
+        if (config('tickets.mail_delivery') === 'queue') {
+            SendTicketMail::dispatch($log->id, $token);
+
+            return;
+        }
+
+        SendTicketMail::dispatchAfterResponse($log->id, $token);
     }
 
     public function confirm(TicketConfirmation $confirmation, string $channel, ?Request $request = null): TicketConfirmation

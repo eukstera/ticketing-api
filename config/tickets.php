@@ -27,6 +27,18 @@ return [
     | these many minutes after each failed attempt, up to the maximum.
     */
 
+    /*
+    | How the confirmation emails are sent:
+    |   after_response  right after the HTTP response, in the same PHP process (no worker needed). On a
+    |                   Windows PHP server without FastCGI the page waits for the mail server, so the
+    |                   Complete button can hang while the mail server is slow.
+    |   queue           pushed to the queue and sent by a worker (php artisan queue:work, see
+    |                   deploy/windows/install-queue-worker-service.ps1). The page answers at once.
+    | Use queue only when the worker service is running and QUEUE_CONNECTION is database.
+    */
+
+    'mail_delivery' => env('TICKET_MAIL_DELIVERY', 'after_response'),
+
     'mail_max_attempts' => 5,
 
     'mail_retry_minutes' => [5, 15, 30, 60],
