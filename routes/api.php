@@ -26,6 +26,7 @@ use App\Http\Controllers\ReopenController;
 use App\Http\Controllers\ReportSignatoryController;
 use App\Http\Controllers\TicketConfirmationController;
 use App\Http\Controllers\TicketingController;
+use App\Http\Controllers\TicketRequesterEmailController;
 use App\Http\Controllers\TrackConfirmationController;
 use App\Http\Controllers\TrackTicketController;
 use App\Http\Controllers\UserController;
@@ -128,6 +129,9 @@ Route::middleware('auth:sanctum')->group(function () {
     // staff side of the completion confirmation
     Route::post('/tickets/{ticket}/confirmation/close', [TicketConfirmationController::class, 'close']);
     Route::post('/tickets/{ticket}/confirmation/resend', [TicketConfirmationController::class, 'resend']);
+
+    // give a ticket the requester's email (or change it), optionally sending the confirmation link
+    Route::patch('/tickets/{ticket}/requester-email', TicketRequesterEmailController::class);
 
     // reopen a false-alarm ticket (Section Heads only)
     Route::post('/tickets/{ticket}/reopen', ReopenController::class);

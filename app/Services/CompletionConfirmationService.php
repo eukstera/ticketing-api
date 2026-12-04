@@ -222,6 +222,41 @@ class CompletionConfirmationService
     }
 
     /**
+     * Saves the requester's email on the ticket. When the ticket is waiting for the requester, the pending
+     * confirmation gets the same address and, with $resend, a fresh link and a new email (the old link stops
+     * working). With nothing pending only the ticket is updated; the email goes out when it is completed.
+     *
+     * @return array{0: ?TicketConfirmation, 1: ?TicketMailLog, 2: ?string} the pending confirmation, the mail to send and its link token
+     */
+    public function updateRequesterEmail(Ticket $ticket, string $email, bool $resend): array
+    {
+        return DB::transaction(function () use ($ticket, $email, $resend) {
+            $locked = Ticket::query()->whereKey($ticket->id)->lockForUpdate()->firstOrFail();
+            $locked->update(['requester_email' => $email]);
+
+            $pending = null;
+
+            if ((int) $locked->status_id === $this->statusId(self::STATUS_PENDING)) {
+                $pending = $locked->confirmations()->where('state', TicketConfirmation::PENDING)->latest('id')->lockForUpdate()->first();
+            }
+
+            if ($pending === null) {
+                return [null, null, null];
+            }
+
+            $pending->update(['requester_email' => $email]);
+
+            if (! $resend) {
+                return [$pending, null, null];
+            }
+
+            $token = $this->rotateToken($pending);
+
+            return [$pending, $this->logMail($pending, TicketMailLog::TYPE_CONFIRMATION, $email), $token];
+        });
+    }
+
+    /**
      * Replaces the stored link token (used by retries, which cannot recover the old one).
      */
     public function rotateToken(TicketConfirmation $confirmation): string

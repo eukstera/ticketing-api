@@ -18,6 +18,19 @@ class SaveRequestTicketITRequest extends FormRequest
     }
 
     /**
+     * The optional requester email is trimmed and lowercased; a blank value becomes null.
+     */
+    protected function prepareForValidation(): void
+    {
+        $email = $this->input('requestor_email');
+
+        if (is_string($email)) {
+            $email = mb_strtolower(trim($email));
+            $this->merge(['requestor_email' => $email === '' ? null : $email]);
+        }
+    }
+
+    /**
      * @return array<string, array<int, string>>
      */
     public function rules(): array
@@ -34,6 +47,7 @@ class SaveRequestTicketITRequest extends FormRequest
             'assigned_user' => ['required', 'integer', Rule::exists('users', 'id')->where('status', true)],
             'priority' => ['required', 'integer', Rule::exists('priority', 'id')->where('status', true)],
             'requestor' => ['required', 'string'],
+            'requestor_email' => ['nullable', 'email', 'max:255'],
         ];
     }
 }
