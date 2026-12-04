@@ -319,7 +319,7 @@ class FalseAlarmTest extends ApiTestCase
         $this->assertDatabaseHas('status', ['label' => 'False Alarm']);
         $this->assertSame(1, Status::where('label', 'False Alarm')->count());
         $this->assertDatabaseHas('date_categories', ['category' => 'False Alarm Date']);
-        $this->assertDatabaseCount('date_categories', 11);
+        $this->assertDatabaseCount('date_categories', 12);
         $this->assertSame(5, (int) Status::where('label', 'False Alarm')->value('id'));
     }
 }

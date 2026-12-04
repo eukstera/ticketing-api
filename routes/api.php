@@ -22,6 +22,7 @@ use App\Http\Controllers\LookupController;
 use App\Http\Controllers\NewTicketController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\PublicConfirmationController;
+use App\Http\Controllers\ReassignTicketController;
 use App\Http\Controllers\ReopenController;
 use App\Http\Controllers\ReportSignatoryController;
 use App\Http\Controllers\TicketConfirmationController;
@@ -79,6 +80,8 @@ Route::middleware('auth:sanctum')->group(function () {
         // soft delete of tickets: delete, restore and the deleted list
         Route::delete('/tickets/{ticket}', [DeletedTicketController::class, 'destroy'])->where('ticket', '[0-9]+');
         Route::post('/tickets/{id}/restore', [DeletedTicketController::class, 'restore'])->where('id', '[0-9]+');
+        // change the assigned personnel of a taken ticket, finished ones included
+        Route::patch('/tickets/{ticket}/assignee', ReassignTicketController::class)->where('ticket', '[0-9]+');
         Route::get('/admin/deleted-tickets', [DeletedTicketController::class, 'index']);
     });
 

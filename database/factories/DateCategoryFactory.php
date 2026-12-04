@@ -32,6 +32,8 @@ class DateCategoryFactory extends Factory
 
     public const VOIDED = 'Void Date';
 
+    public const REASSIGNED = 'Reassigned Date';
+
     protected $model = DateCategory::class;
 
     /**

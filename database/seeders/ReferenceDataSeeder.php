@@ -73,6 +73,7 @@ class ReferenceDataSeeder extends Seeder
             ['id' => 9, 'category' => 'Blank JO Printed Date'],
             ['id' => 10, 'category' => 'Filled In Date'],
             ['id' => 11, 'category' => 'Void Date'],
+            ['id' => 12, 'category' => 'Reassigned Date'],
         ], ['category']);
 
         $this->seedTable('type_of_concern', [

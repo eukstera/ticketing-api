@@ -15,6 +15,27 @@ use Illuminate\Support\Carbon;
 class TicketDetailResource extends JsonResource
 {
     /**
+     * The relations to load before building the payload (used by GET /tickets/{ticket} and the reassign response).
+     *
+     * @var list<string>
+     */
+    public const RELATIONS = [
+        'ticketStatus',
+        'priority',
+        'handlingDepartment',
+        'assignedUser',
+        'itDetails.concernType',
+        'engineeringDetails.natureOfWork',
+        'devices',
+        'dateActivities.dateCategory',
+        'dateActivities.user',
+        'comments.user',
+        'confirmation.completedBy',
+        'confirmation.survey',
+        'confirmation.mailLogs',
+    ];
+
+    /**
      * @return array<string, mixed>
      */
     public function toArray(Request $request): array

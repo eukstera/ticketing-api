@@ -280,7 +280,7 @@ class JobOrderTest extends ApiTestCase
     {
         $this->actingAsUser($this->itUser());
 
-        foreach (['Software' => 'K26', 'Network Connection' => 'K27', 'Audio/Video' => 'K29'] as $label => $box) {
+        foreach (['Software' => 'K26', 'Network Connection' => 'K27', 'Network' => 'K27', 'Audio/Video' => 'K29'] as $label => $box) {
             $ticket = $this->itTicket(['ticket_number' => '10-'.str_pad((string) random_int(10, 999), 3, '0', STR_PAD_LEFT).'-2026']);
             TypeOfConcern::query()->whereKey(TicketIT::query()->where('ticket_id', $ticket->id)->value('type_of_concern'))->update(['label' => $label]);
 

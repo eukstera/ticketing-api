@@ -379,21 +379,7 @@ class TicketingController extends Controller
     {
         Gate::authorize('view', $ticket);
 
-        $ticket->load([
-            'ticketStatus',
-            'priority',
-            'handlingDepartment',
-            'assignedUser',
-            'itDetails.concernType',
-            'engineeringDetails.natureOfWork',
-            'devices',
-            'dateActivities.dateCategory',
-            'dateActivities.user',
-            'comments.user',
-            'confirmation.completedBy',
-            'confirmation.survey',
-            'confirmation.mailLogs',
-        ]);
+        $ticket->load(TicketDetailResource::RELATIONS);
 
         return $this->success('Ticket retrieved', ['result' => ['ticket' => new TicketDetailResource($ticket)]]);
     }

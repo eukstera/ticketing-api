@@ -24,6 +24,7 @@ class DateCategorySeeder extends Seeder
             ['category' => 'Blank JO Printed Date', 'created_at' => $now, 'updated_at' => $now],
             ['category' => 'Filled In Date', 'created_at' => $now, 'updated_at' => $now],
             ['category' => 'Void Date', 'created_at' => $now, 'updated_at' => $now],
+            ['category' => 'Reassigned Date', 'created_at' => $now, 'updated_at' => $now],
         ];
 
         DateCategory::insert($data);
