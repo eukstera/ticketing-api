@@ -2,7 +2,9 @@
 
 namespace Tests\Feature\Tickets;
 
+use App\Models\Device;
 use App\Models\TicketDateActivity;
+use App\Models\TypeOfConcern;
 use Tests\ApiTestCase;
 
 class AnonymousSubmissionTest extends ApiTestCase
@@ -38,6 +40,16 @@ class AnonymousSubmissionTest extends ApiTestCase
             'priority' => 5,
             'requestor' => 'Maria Santos',
         ], $overrides);
+    }
+
+    public function test_the_network_type_of_concern_is_accepted_without_devices_and_created_once(): void
+    {
+        $first = $this->postJson('/api/saveTicketIT', $this->itPayload(['type_of_concern' => 'Network']))->assertCreated();
+        $second = $this->postJson('/api/saveTicketIT', $this->itPayload(['type_of_concern' => 'Network']))->assertCreated();
+
+        $this->assertNotSame($first->json('result.ticket.ticket_number'), $second->json('result.ticket.ticket_number'));
+        $this->assertSame(1, TypeOfConcern::query()->where('label', 'Network')->count());
+        $this->assertSame(0, Device::query()->count());
     }
 
     public function test_it_ticket_can_be_submitted_without_requestor_meta(): void

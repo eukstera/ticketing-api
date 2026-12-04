@@ -24,6 +24,7 @@ final class JobOrderData
         'hardware' => 'hardware',
         'software' => 'software',
         'network connection' => 'network',
+        'network' => 'network',
         'photoshop layout' => 'photoshop',
         'audio/video' => 'audio',
         'tutorial / training' => 'tutorial',
