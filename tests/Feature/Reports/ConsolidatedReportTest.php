@@ -309,9 +309,9 @@ class ConsolidatedReportTest extends ApiTestCase
         $spreadsheet = IOFactory::load($response->baseResponse->getFile()->getPathname());
 
         $tickets = $spreadsheet->getSheetByName('Tickets');
-        $this->assertSame('Void reason', $tickets->getCell('P1')->getValue());
+        $this->assertSame('Void reason', $tickets->getCell('Q1')->getValue());
         $this->assertSame('Void', $tickets->getCell('G2')->getValue());
-        $this->assertSame('Spoiled form', $tickets->getCell('P2')->getValue());
+        $this->assertSame('Spoiled form', $tickets->getCell('Q2')->getValue());
 
         $summary = $spreadsheet->getSheetByName('Summary');
         $labels = [];
@@ -330,7 +330,7 @@ class ConsolidatedReportTest extends ApiTestCase
         $response = $this->get('/api/reports/consolidated/export?'.http_build_query(self::RANGE))->assertOk();
         $spreadsheet = IOFactory::load($response->baseResponse->getFile()->getPathname());
 
-        $this->assertSame('Reported as not fixed', $spreadsheet->getSheetByName('Tickets')->getCell('N1')->getValue());
+        $this->assertSame('Reported as not fixed', $spreadsheet->getSheetByName('Tickets')->getCell('O1')->getValue());
 
         $texts = [];
         foreach ($spreadsheet->getAllSheets() as $sheet) {
@@ -382,7 +382,7 @@ class ConsolidatedReportTest extends ApiTestCase
 
     // ------------------------------------------------------------- export
 
-    public function test_export_is_a_workbook_with_the_four_sheets_and_native_charts(): void
+    public function test_export_is_a_workbook_with_the_five_sheets_and_native_charts(): void
     {
         $this->actingAsUser($this->encoder());
         $anna = User::factory()->inDepartment($this->itDepartment())->create(['first_name' => 'Anna', 'last_name' => 'Reyes']);
@@ -396,7 +396,7 @@ class ConsolidatedReportTest extends ApiTestCase
         $path = $response->baseResponse->getFile()->getPathname();
         $spreadsheet = IOFactory::load($path);
 
-        $this->assertSame(['Summary', 'Tickets', 'Staff', 'Satisfaction'], $spreadsheet->getSheetNames());
+        $this->assertSame(['Summary', 'Tickets', 'Staff', 'Satisfaction', 'Areas'], $spreadsheet->getSheetNames());
         $this->assertSame(0, $spreadsheet->getActiveSheetIndex());
 
         $tickets = $spreadsheet->getSheetByName('Tickets');

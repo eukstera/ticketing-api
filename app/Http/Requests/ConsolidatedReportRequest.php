@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Gate;
 
 /**
  * Validates the Consolidated Report filters (date range, requesting areas, statuses, priorities,
- * concern types, staff) and paging.
+ * concern types, staff, only tickets with a survey comment) and paging.
  */
 class ConsolidatedReportRequest extends FormRequest
 {
@@ -37,6 +37,7 @@ class ConsolidatedReportRequest extends FormRequest
             'concern_type_id.*' => ['integer'],
             'staff_id' => ['nullable', 'array', 'max:500'],
             'staff_id.*' => ['integer'],
+            'has_survey_comment' => ['nullable', 'boolean'],
             'page' => ['nullable', 'integer', 'min:1'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ];
@@ -45,7 +46,7 @@ class ConsolidatedReportRequest extends FormRequest
     /**
      * The filters the report runs on: the last 30 days by request date unless told otherwise.
      *
-     * @return array{from: Carbon, to: Carbon, date_field: string, requesting_area: list<string>, status_id: list<int>, priority_id: list<int>, concern_type_id: list<int>, staff_id: list<int>}
+     * @return array{from: Carbon, to: Carbon, date_field: string, requesting_area: list<string>, status_id: list<int>, priority_id: list<int>, concern_type_id: list<int>, staff_id: list<int>, has_survey_comment: bool}
      */
     public function filters(): array
     {
@@ -62,6 +63,7 @@ class ConsolidatedReportRequest extends FormRequest
             'priority_id' => $ids('priority_id'),
             'concern_type_id' => $ids('concern_type_id'),
             'staff_id' => $ids('staff_id'),
+            'has_survey_comment' => $this->boolean('has_survey_comment'),
         ];
     }
 }

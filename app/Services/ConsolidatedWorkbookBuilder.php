@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\Chart\Chart;
 use PhpOffice\PhpSpreadsheet\Chart\DataSeries;
@@ -24,7 +25,7 @@ use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
 /**
  * Writes the consolidated report as an .xlsx with native Excel charts:
- * Summary (filters, KPI tiles, charts), Tickets, Staff and Satisfaction.
+ * Summary (filters, KPI tiles, charts), Tickets, Staff, Satisfaction and Areas.
  * Cells that do not apply stay blank; percentages are stored as fractions.
  */
 class ConsolidatedWorkbookBuilder
@@ -59,11 +60,13 @@ class ConsolidatedWorkbookBuilder
         $tickets = $spreadsheet->createSheet()->setTitle('Tickets');
         $staff = $spreadsheet->createSheet()->setTitle('Staff');
         $satisfaction = $spreadsheet->createSheet()->setTitle('Satisfaction');
+        $areas = $spreadsheet->createSheet()->setTitle('Areas');
 
         $this->summarySheet($summary, $data, $options, $filters, $user);
         $this->ticketsSheet($tickets, $rows);
         $this->staffSheet($staff, $data['breakdowns']['by_staff']);
         $this->satisfactionSheet($satisfaction, $data['satisfaction']);
+        $this->areasSheet($areas, $data['area_stats']);
 
         $spreadsheet->setActiveSheetIndex(0);
 
@@ -109,6 +112,7 @@ class ConsolidatedWorkbookBuilder
             'Priorities' => $names('priorities', $filters['priority_id']),
             'Concern types' => $names('concern_types', $filters['concern_type_id']),
             'Handling staff' => $names('staff', $filters['staff_id']),
+            'Client remarks' => ($filters['has_survey_comment'] ?? false) ? 'Only tickets with a survey comment' : 'All',
         ];
 
         $row = 4;
@@ -305,15 +309,15 @@ class ConsolidatedWorkbookBuilder
      */
     private function ticketsSheet(Worksheet $sheet, Collection $rows): void
     {
-        $headers = ['Ticket no.', 'Requested', 'Requesting department', 'Requester', 'Concern type', 'Priority', 'Status', 'Handled by', 'Completed', 'Resolution time (hours)', 'Resolution time', 'Within SLA', 'Satisfaction (1-5)', 'Reported as not fixed', 'Action taken', 'Void reason'];
-        $widths = [16, 17, 26, 22, 24, 26, 20, 22, 17, 14, 14, 11, 13, 10, 50, 40];
+        $headers = ['Ticket no.', 'Requested', 'Requesting department', 'Requester', 'Concern type', 'Priority', 'Status', 'Handled by', 'Completed', 'Resolution time (hours)', 'Resolution time', 'Within SLA', 'Satisfaction (1-5)', 'Client remarks', 'Reported as not fixed', 'Action taken', 'Void reason'];
+        $widths = [16, 17, 26, 22, 24, 26, 20, 22, 17, 14, 14, 11, 13, 50, 10, 50, 40];
 
         foreach ($headers as $index => $header) {
             $column = $this->column($index + 1);
             $sheet->setCellValue("{$column}1", $header);
             $sheet->getColumnDimension($column)->setWidth($widths[$index]);
         }
-        $this->headerStyle($sheet, 'A1:P1');
+        $this->headerStyle($sheet, 'A1:Q1');
         $sheet->getRowDimension(1)->setRowHeight(32);
 
         $line = 2;
@@ -338,11 +342,13 @@ class ConsolidatedWorkbookBuilder
             if ($row['survey_score'] !== null) {
                 $sheet->setCellValue("M{$line}", $row['survey_score']);
             }
+            // Long remarks are cut well below Excel's cell limit; the wrapped column keeps rows readable.
+            $sheet->setCellValue("N{$line}", $row['survey_comment'] !== null ? Str::limit($row['survey_comment'], 1000) : null);
             if ($row['disputes'] !== []) {
-                $sheet->setCellValue("N{$line}", 'Yes');
+                $sheet->setCellValue("O{$line}", 'Yes');
             }
-            $sheet->setCellValue("O{$line}", $row['action_taken']);
-            $sheet->setCellValue("P{$line}", $row['void_reason']);
+            $sheet->setCellValue("P{$line}", $row['action_taken']);
+            $sheet->setCellValue("Q{$line}", $row['void_reason']);
             $line++;
         }
 
@@ -351,8 +357,9 @@ class ConsolidatedWorkbookBuilder
         $sheet->getStyle("I2:I{$last}")->getNumberFormat()->setFormatCode('yyyy-mm-dd hh:mm');
         $sheet->getStyle("J2:J{$last}")->getNumberFormat()->setFormatCode('0.00');
         $sheet->getStyle("M2:M{$last}")->getNumberFormat()->setFormatCode('0.00');
-        $sheet->getStyle("O2:P{$last}")->getAlignment()->setWrapText(true);
-        $sheet->getStyle("A2:P{$last}")->getAlignment()->setVertical(Alignment::VERTICAL_TOP);
+        $sheet->getStyle("N2:N{$last}")->getAlignment()->setWrapText(true);
+        $sheet->getStyle("P2:Q{$last}")->getAlignment()->setWrapText(true);
+        $sheet->getStyle("A2:Q{$last}")->getAlignment()->setVertical(Alignment::VERTICAL_TOP);
 
         if ($last >= 2) {
             $overdue = new Conditional;
@@ -368,11 +375,11 @@ class ConsolidatedWorkbookBuilder
             $void->getStyle()->getFont()->getColor()->setRGB('6B7280');
             $void->getStyle()->getFill()->setFillType(Fill::FILL_SOLID)->getEndColor()->setRGB('E5E7EB');
 
-            $sheet->getStyle("A2:P{$last}")->setConditionalStyles([$overdue, $outside, $void]);
+            $sheet->getStyle("A2:Q{$last}")->setConditionalStyles([$overdue, $outside, $void]);
         }
 
         $sheet->freezePane('B2');
-        $sheet->setAutoFilter("A1:P{$last}");
+        $sheet->setAutoFilter("A1:Q{$last}");
         $sheet->getPageSetup()->setOrientation(PageSetup::ORIENTATION_LANDSCAPE)->setFitToWidth(1)->setFitToHeight(0);
     }
 
@@ -431,6 +438,48 @@ class ConsolidatedWorkbookBuilder
 
         $sheet->freezePane('B2');
         $sheet->setAutoFilter($last >= 2 ? "A1:H{$last}" : 'A1:H1');
+    }
+
+    // ------------------------------------------------------------------ Areas
+
+    /**
+     * One row per requesting area, the same figures as the report's area_stats (resolution in hours).
+     *
+     * @param  list<array<string, mixed>>  $areas
+     */
+    private function areasSheet(Worksheet $sheet, array $areas): void
+    {
+        $headers = ['Requesting department', 'Tickets', 'Completed', 'Overdue', 'Avg. satisfaction (1-5)', 'Avg. resolution (hours)'];
+        $widths = [30, 12, 12, 11, 22, 22];
+
+        foreach ($headers as $index => $header) {
+            $column = $this->column($index + 1);
+            $sheet->setCellValue("{$column}1", $header);
+            $sheet->getColumnDimension($column)->setWidth($widths[$index]);
+        }
+        $this->headerStyle($sheet, 'A1:F1');
+        $sheet->getRowDimension(1)->setRowHeight(32);
+
+        $line = 2;
+        foreach ($areas as $area) {
+            $sheet->setCellValue("A{$line}", $area['name']);
+            $sheet->setCellValue("B{$line}", $area['count']);
+            $sheet->setCellValue("C{$line}", $area['completed']);
+            $sheet->setCellValue("D{$line}", $area['overdue']);
+            if ($area['avg_satisfaction'] !== null) {
+                $sheet->setCellValue("E{$line}", $area['avg_satisfaction']);
+            }
+            if ($area['avg_resolution_minutes'] !== null) {
+                $sheet->setCellValue("F{$line}", round($area['avg_resolution_minutes'] / 60, 2));
+            }
+            $line++;
+        }
+
+        $last = max($line - 1, 1);
+        $sheet->getStyle("E2:E{$last}")->getNumberFormat()->setFormatCode('0.00');
+        $sheet->getStyle("F2:F{$last}")->getNumberFormat()->setFormatCode('0.00');
+        $sheet->freezePane('B2');
+        $sheet->setAutoFilter("A1:F{$last}");
     }
 
     // ------------------------------------------------------------------ Satisfaction

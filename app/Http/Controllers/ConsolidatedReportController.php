@@ -114,6 +114,7 @@ class ConsolidatedReportController extends Controller
             'priority_id' => $filters['priority_id'],
             'concern_type_id' => $filters['concern_type_id'],
             'staff_id' => $filters['staff_id'],
+            'has_survey_comment' => $filters['has_survey_comment'],
         ];
     }
 }

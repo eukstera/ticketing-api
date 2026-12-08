@@ -34,7 +34,7 @@ class ConsolidatedReport
     private const UNREPORTED_STATUSES = ['Blank'];
 
     /**
-     * @param  array{from: Carbon, to: Carbon, date_field: string, requesting_area?: list<string>, status_id?: list<int>, priority_id?: list<int>, concern_type_id?: list<int>, staff_id?: list<int>}  $filters
+     * @param  array{from: Carbon, to: Carbon, date_field: string, requesting_area?: list<string>, status_id?: list<int>, priority_id?: list<int>, concern_type_id?: list<int>, staff_id?: list<int>, has_survey_comment?: bool}  $filters
      * @return Collection<int, array<string, mixed>> newest request first
      */
     public function rows(int $departmentId, array $filters): Collection
@@ -71,6 +71,7 @@ class ConsolidatedReport
         return $tickets
             ->map(fn (Ticket $ticket) => $this->row($ticket, $detailsRelation, $concernColumn, $concernLabels))
             ->filter(fn (array $row) => $this->inRange($row, $filters))
+            ->when($filters['has_survey_comment'] ?? false, fn (Collection $rows) => $rows->filter(fn (array $row) => $row['survey_comment'] !== null))
             ->sortByDesc(fn (array $row) => $row['requested_at']?->getTimestamp() ?? 0)
             ->values();
     }
@@ -112,6 +113,7 @@ class ConsolidatedReport
         $score = $survey !== null
             ? round(collect(TicketSurvey::BLOCKS)->avg(fn (string $block) => (int) $survey->{$block}), 2)
             : null;
+        $comment = $survey !== null && trim((string) $survey->comments) !== '' ? trim((string) $survey->comments) : null;
 
         $concernId = $details?->{$concernColumn};
         $concern = $concernLabels[$concernId] ?? null;
@@ -143,6 +145,7 @@ class ConsolidatedReport
             'void_reason' => $voidActivity?->remarks,
             'voided_at' => $voidActivity?->created_at,
             'survey_score' => $score,
+            'survey_comment' => $comment,
             'survey' => $survey !== null ? collect(TicketSurvey::BLOCKS)->mapWithKeys(fn (string $block) => [$block => (int) $survey->{$block}])->all() : null,
             'disputes' => $confirmations
                 ->where('state', TicketConfirmation::DISPUTED)
@@ -171,7 +174,7 @@ class ConsolidatedReport
     /**
      * @param  Collection<int, array<string, mixed>>  $rows
      * @param  array<string, mixed>  $filters
-     * @return array{summary: array<string, mixed>, breakdowns: array<string, mixed>, satisfaction: array<string, mixed>}
+     * @return array{summary: array<string, mixed>, breakdowns: array<string, mixed>, satisfaction: array<string, mixed>, area_stats: list<array<string, mixed>>}
      */
     public function aggregate(Collection $allRows, int $departmentId, array $filters): array
     {
@@ -213,7 +216,41 @@ class ConsolidatedReport
                 'by_staff' => $this->byStaff($rows, $percent, $average),
             ],
             'satisfaction' => $this->satisfaction($rows, $surveyed, $completed, $average),
+            'area_stats' => $this->areaStats($allRows, $departmentId, $filters, $average),
         ];
+    }
+
+    /**
+     * One row per requesting area (trimmed, matched case-insensitively) with its tickets, completions,
+     * overdue count, average satisfaction and average resolution time, biggest first. It applies every
+     * filter except the requesting area, so a map of all areas stays complete. Voided forms and tickets
+     * without an area are left out.
+     *
+     * @param  Collection<int, array<string, mixed>>  $allRows  the rows of the full filter set
+     * @param  array<string, mixed>  $filters
+     * @return list<array{name: string, count: int, completed: int, overdue: int, avg_satisfaction: ?float, avg_resolution_minutes: ?float}>
+     */
+    private function areaStats(Collection $allRows, int $departmentId, array $filters, callable $average): array
+    {
+        $rows = ($filters['requesting_area'] ?? []) === []
+            ? $allRows
+            : $this->rows($departmentId, ['requesting_area' => []] + $filters);
+
+        return $rows
+            ->where('is_void', false)
+            ->filter(fn (array $row) => trim((string) $row['requesting_area']) !== '')
+            ->groupBy(fn (array $row) => mb_strtolower(trim((string) $row['requesting_area'])))
+            ->map(fn (Collection $group) => [
+                'name' => trim((string) $group->countBy(fn (array $row) => trim((string) $row['requesting_area']))->sortDesc()->keys()->first()),
+                'count' => $group->count(),
+                'completed' => $group->whereNotNull('completed_at')->count(),
+                'overdue' => $group->where('is_overdue', true)->count(),
+                'avg_satisfaction' => $average($group->whereNotNull('survey_score')->pluck('survey_score')),
+                'avg_resolution_minutes' => $average($group->whereNotNull('completed_at')->pluck('resolution_minutes')->filter(fn ($m) => $m !== null), 0),
+            ])
+            ->sort(fn (array $a, array $b) => [$b['count'], mb_strtolower($a['name'])] <=> [$a['count'], mb_strtolower($b['name'])])
+            ->values()
+            ->all();
     }
 
     /**
@@ -434,6 +471,7 @@ class ConsolidatedReport
             'void_reason' => $row['void_reason'],
             'voided_at' => $row['voided_at']?->toIso8601String(),
             'survey_score' => $row['survey_score'],
+            'survey_comment' => $row['survey_comment'],
             'disputed' => $row['disputes'] !== [],
             'action_taken' => $row['action_taken'],
         ];
