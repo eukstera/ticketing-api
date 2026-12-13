@@ -13,7 +13,9 @@ use App\Models\User;
  */
 class RingtoneResolver
 {
-    public const FIELDS = ['sound', 'sound_urgent', 'volume', 'repeat', 'enabled'];
+    public const SOUND_FIELDS = ['sound', 'sound_urgent', 'sound_followup'];
+
+    public const FIELDS = ['sound', 'sound_urgent', 'sound_followup', 'volume', 'repeat', 'enabled'];
 
     /**
      * @return array<string, string> built-in key => readable name
@@ -49,7 +51,7 @@ class RingtoneResolver
     /**
      * The effective alarm settings of a user.
      *
-     * @return array{sound: string, sound_urgent: string, volume: int, repeat: bool, enabled: bool}
+     * @return array{sound: string, sound_urgent: string, sound_followup: string, volume: int, repeat: bool, enabled: bool}
      */
     public function effectiveFor(User $user): array
     {
@@ -64,7 +66,7 @@ class RingtoneResolver
         $defaults = config('ringtones.defaults');
         $effective = [];
 
-        foreach (['sound', 'sound_urgent'] as $field) {
+        foreach (self::SOUND_FIELDS as $field) {
             $effective[$field] = $defaults[$field];
 
             foreach ($layers as $layer) {
@@ -93,6 +95,7 @@ class RingtoneResolver
         return [
             'sound' => $effective['sound'],
             'sound_urgent' => $effective['sound_urgent'],
+            'sound_followup' => $effective['sound_followup'],
             'volume' => (int) $effective['volume'],
             'repeat' => (bool) $effective['repeat'],
             'enabled' => (bool) $effective['enabled'],
@@ -115,7 +118,7 @@ class RingtoneResolver
         $ids = [];
 
         foreach ($settings as $setting) {
-            foreach (['sound', 'sound_urgent'] as $field) {
+            foreach (self::SOUND_FIELDS as $field) {
                 $id = $setting->{$field} === null ? null : $this->uploadId($setting->{$field});
 
                 if ($id !== null) {

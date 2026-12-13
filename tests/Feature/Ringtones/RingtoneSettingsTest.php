@@ -37,6 +37,7 @@ class RingtoneSettingsTest extends ApiTestCase
                 'result' => ['ringtone' => [
                     'sound' => 'chime',
                     'sound_urgent' => 'alert',
+                    'sound_followup' => 'ding-dong',
                     'volume' => 60,
                     'repeat' => false,
                     'enabled' => true,
@@ -51,13 +52,13 @@ class RingtoneSettingsTest extends ApiTestCase
         $this->actingAsUser($user);
 
         $this->getJson('/api/me/ringtone')->assertOk()->assertJsonPath('result.ringtone', [
-            'sound' => 'bell', 'sound_urgent' => 'beep', 'volume' => 30, 'repeat' => true, 'enabled' => true,
+            'sound' => 'bell', 'sound_urgent' => 'beep', 'sound_followup' => 'ding-dong', 'volume' => 30, 'repeat' => true, 'enabled' => true,
         ]);
 
         RingtoneSetting::query()->create(['user_id' => $user->id, 'sound' => 'ding-dong', 'enabled' => false]);
 
         $this->getJson('/api/me/ringtone')->assertOk()->assertJsonPath('result.ringtone', [
-            'sound' => 'ding-dong', 'sound_urgent' => 'beep', 'volume' => 30, 'repeat' => true, 'enabled' => false,
+            'sound' => 'ding-dong', 'sound_urgent' => 'beep', 'sound_followup' => 'ding-dong', 'volume' => 30, 'repeat' => true, 'enabled' => false,
         ]);
     }
 
@@ -77,13 +78,13 @@ class RingtoneSettingsTest extends ApiTestCase
 
         $this->putJson('/api/me/ringtone', ['volume' => 80])->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('result.ringtone', ['sound' => 'chime', 'sound_urgent' => 'alert', 'volume' => 80, 'repeat' => false, 'enabled' => true]);
+            ->assertJsonPath('result.ringtone', ['sound' => 'chime', 'sound_urgent' => 'alert', 'sound_followup' => 'ding-dong', 'volume' => 80, 'repeat' => false, 'enabled' => true]);
 
         $this->putJson('/api/me/ringtone', ['sound' => 'bell', 'repeat' => true, 'enabled' => false])->assertOk()
-            ->assertJsonPath('result.ringtone', ['sound' => 'bell', 'sound_urgent' => 'alert', 'volume' => 80, 'repeat' => true, 'enabled' => false]);
+            ->assertJsonPath('result.ringtone', ['sound' => 'bell', 'sound_urgent' => 'alert', 'sound_followup' => 'ding-dong', 'volume' => 80, 'repeat' => true, 'enabled' => false]);
 
         $this->getJson('/api/me/ringtone')->assertOk()
-            ->assertJsonPath('result.ringtone', ['sound' => 'bell', 'sound_urgent' => 'alert', 'volume' => 80, 'repeat' => true, 'enabled' => false]);
+            ->assertJsonPath('result.ringtone', ['sound' => 'bell', 'sound_urgent' => 'alert', 'sound_followup' => 'ding-dong', 'volume' => 80, 'repeat' => true, 'enabled' => false]);
     }
 
     public function test_a_put_of_only_enabled_creates_no_other_overrides_so_the_department_default_keeps_applying(): void
@@ -93,7 +94,7 @@ class RingtoneSettingsTest extends ApiTestCase
         $this->actingAsUser($user);
 
         $this->putJson('/api/me/ringtone', ['enabled' => false])->assertOk()
-            ->assertJsonPath('result.ringtone', ['sound' => 'bell', 'sound_urgent' => 'beep', 'volume' => 30, 'repeat' => true, 'enabled' => false]);
+            ->assertJsonPath('result.ringtone', ['sound' => 'bell', 'sound_urgent' => 'beep', 'sound_followup' => 'ding-dong', 'volume' => 30, 'repeat' => true, 'enabled' => false]);
 
         $own = RingtoneSetting::query()->where('user_id', $user->id)->firstOrFail();
         $this->assertFalse($own->enabled);
@@ -116,12 +117,74 @@ class RingtoneSettingsTest extends ApiTestCase
 
         $this->putJson('/api/me/ringtone', [])->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('result.ringtone', ['sound' => 'bell', 'sound_urgent' => 'alert', 'volume' => 30, 'repeat' => false, 'enabled' => true]);
+            ->assertJsonPath('result.ringtone', ['sound' => 'bell', 'sound_urgent' => 'alert', 'sound_followup' => 'ding-dong', 'volume' => 30, 'repeat' => false, 'enabled' => true]);
 
         $this->assertDatabaseMissing('ringtone_settings', ['user_id' => $user->id]);
 
         $this->putJson('/api/me/ringtone', ['volume' => 90])->assertOk();
         $this->putJson('/api/me/ringtone', [])->assertOk()->assertJsonPath('result.ringtone.volume', 90);
+    }
+
+    public function test_the_followup_sound_resolves_user_then_department_then_the_built_in_default(): void
+    {
+        $user = $this->itUser();
+        $this->actingAsUser($user);
+
+        $this->getJson('/api/me/ringtone')->assertJsonPath('result.ringtone.sound_followup', 'ding-dong');
+
+        $this->departmentDefault($this->itDepartment()->id, ['sound_followup' => 'bell']);
+        $this->getJson('/api/me/ringtone')->assertJsonPath('result.ringtone.sound_followup', 'bell');
+
+        $this->putJson('/api/me/ringtone', ['sound_followup' => 'beep'])->assertOk()
+            ->assertJsonPath('result.ringtone.sound_followup', 'beep')
+            ->assertJsonPath('result.ringtone.sound', 'chime')
+            ->assertJsonPath('result.ringtone.sound_urgent', 'alert');
+
+        $this->putJson('/api/me/ringtone', ['sound_followup' => null])->assertOk()
+            ->assertJsonPath('result.ringtone.sound_followup', 'bell');
+
+        $this->putJson('/api/me/ringtone', ['volume' => 70])->assertOk()
+            ->assertJsonPath('result.ringtone.sound_followup', 'bell');
+        $this->assertNull(RingtoneSetting::query()->where('user_id', $user->id)->value('sound_followup'));
+    }
+
+    public function test_a_followup_upload_is_accepted_and_falls_back_when_it_is_deactivated_or_foreign(): void
+    {
+        $own = RingtoneFactory::new()->forDepartment($this->itDepartment()->id)->create();
+        $foreign = RingtoneFactory::new()->forDepartment($this->engineeringDepartment()->id)->create();
+        $this->departmentDefault($this->itDepartment()->id, ['sound_followup' => 'beep']);
+        $this->actingAsUser($this->itUser());
+
+        $this->putJson('/api/me/ringtone', ['sound_followup' => "upload:{$own->id}"])->assertOk()
+            ->assertJsonPath('result.ringtone.sound_followup', "upload:{$own->id}");
+
+        $own->update(['status' => false]);
+        $this->getJson('/api/me/ringtone')->assertJsonPath('result.ringtone.sound_followup', 'beep');
+
+        $this->putJson('/api/me/ringtone', ['sound_followup' => "upload:{$foreign->id}"])
+            ->assertUnprocessable()->assertJsonValidationErrors('sound_followup');
+    }
+
+    public function test_the_followup_sound_rejects_bad_keys(): void
+    {
+        $this->actingAsUser($this->itUser());
+
+        foreach (['nope', 'upload:abc', 'upload:99999', str_repeat('a', 41), ['bell']] as $value) {
+            $this->putJson('/api/me/ringtone', ['sound_followup' => $value])
+                ->assertUnprocessable()->assertJsonValidationErrors('sound_followup');
+        }
+
+        $this->assertDatabaseCount('ringtone_settings', 0);
+    }
+
+    public function test_an_empty_body_still_changes_nothing_with_the_followup_sound_in_the_result(): void
+    {
+        $user = $this->itUser();
+        $this->actingAsUser($user);
+
+        $this->putJson('/api/me/ringtone', [])->assertOk()
+            ->assertJsonPath('result.ringtone.sound_followup', 'ding-dong');
+        $this->assertDatabaseMissing('ringtone_settings', ['user_id' => $user->id]);
     }
 
     public function test_volume_zero_and_false_flags_are_real_values_not_inherited(): void

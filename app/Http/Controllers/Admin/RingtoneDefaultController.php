@@ -26,7 +26,7 @@ class RingtoneDefaultController extends Controller
     {
         $departmentId = $request->departmentId();
 
-        $values = array_intersect_key($request->validated(), array_flip(['sound', 'sound_urgent']));
+        $values = array_intersect_key($request->validated(), array_flip(RingtoneResolver::SOUND_FIELDS));
 
         if ($values !== []) {
             RingtoneSetting::query()->updateOrCreate(['department_id' => $departmentId, 'user_id' => null], $values);
@@ -54,6 +54,7 @@ class RingtoneDefaultController extends Controller
                     'department_id' => $departmentId,
                     'sound' => $present($setting?->sound),
                     'sound_urgent' => $present($setting?->sound_urgent),
+                    'sound_followup' => $present($setting?->sound_followup),
                 ],
             ],
         ]);

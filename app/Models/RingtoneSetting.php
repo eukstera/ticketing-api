@@ -15,6 +15,7 @@ class RingtoneSetting extends Model
         'department_id',
         'sound',
         'sound_urgent',
+        'sound_followup',
         'volume',
         'repeat',
         'enabled',

@@ -40,6 +40,7 @@ class RingtoneDefaultRequest extends FormRequest
             'department_id' => ['nullable', 'integer', 'exists:departments,id'],
             'sound' => ['sometimes', 'nullable', 'string', 'max:40', $soundRule],
             'sound_urgent' => ['sometimes', 'nullable', 'string', 'max:40', $soundRule],
+            'sound_followup' => ['sometimes', 'nullable', 'string', 'max:40', $soundRule],
         ];
     }
 

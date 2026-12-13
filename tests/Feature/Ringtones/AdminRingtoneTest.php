@@ -95,7 +95,7 @@ class AdminRingtoneTest extends ApiTestCase
             ->assertExactJson([
                 'success' => true,
                 'message' => 'Ringtone default retrieved',
-                'result' => ['ringtone_default' => ['department_id' => $this->itDepartment()->id, 'sound' => null, 'sound_urgent' => null]],
+                'result' => ['ringtone_default' => ['department_id' => $this->itDepartment()->id, 'sound' => null, 'sound_urgent' => null, 'sound_followup' => null]],
             ]);
     }
 
@@ -106,7 +106,7 @@ class AdminRingtoneTest extends ApiTestCase
         $this->actingAsAdmin($head);
 
         $this->putJson('/api/admin/ringtone-default', ['sound' => 'bell', 'sound_urgent' => 'beep'])->assertOk()
-            ->assertJsonPath('result.ringtone_default', ['department_id' => $this->itDepartment()->id, 'sound' => 'bell', 'sound_urgent' => 'beep']);
+            ->assertJsonPath('result.ringtone_default', ['department_id' => $this->itDepartment()->id, 'sound' => 'bell', 'sound_urgent' => 'beep', 'sound_followup' => null]);
 
         $this->getJson('/api/admin/ringtone-default')->assertJsonPath('result.ringtone_default.sound', 'bell');
 
@@ -131,13 +131,62 @@ class AdminRingtoneTest extends ApiTestCase
         $this->assertDatabaseCount('ringtone_settings', 1);
     }
 
+    public function test_the_followup_default_is_set_partially_cleared_and_inherited_by_users(): void
+    {
+        $this->actingAsAdmin($this->sectionHead());
+        $upload = RingtoneFactory::new()->create();
+
+        $this->putJson('/api/admin/ringtone-default', ['sound_followup' => 'beep'])->assertOk()
+            ->assertJsonPath('result.ringtone_default', ['department_id' => $this->itDepartment()->id, 'sound' => null, 'sound_urgent' => null, 'sound_followup' => 'beep']);
+
+        $this->putJson('/api/admin/ringtone-default', ['sound' => 'bell'])->assertOk()
+            ->assertJsonPath('result.ringtone_default.sound_followup', 'beep');
+
+        $this->putJson('/api/admin/ringtone-default', [])->assertOk()
+            ->assertJsonPath('result.ringtone_default', ['department_id' => $this->itDepartment()->id, 'sound' => 'bell', 'sound_urgent' => null, 'sound_followup' => 'beep']);
+
+        $this->putJson('/api/admin/ringtone-default', ['sound_followup' => "upload:{$upload->id}"])->assertOk()
+            ->assertJsonPath('result.ringtone_default.sound_followup', "upload:{$upload->id}");
+
+        $this->actingAsUser($this->itUser());
+        $this->getJson('/api/me/ringtone')->assertJsonPath('result.ringtone.sound_followup', "upload:{$upload->id}");
+
+        $this->actingAsAdmin($this->sectionHead());
+        $this->deleteJson("/api/admin/ringtones/{$upload->id}")->assertOk();
+        $this->getJson('/api/admin/ringtone-default')->assertJsonPath('result.ringtone_default.sound_followup', null);
+
+        $this->actingAsUser($this->itUser());
+        $this->getJson('/api/me/ringtone')->assertJsonPath('result.ringtone.sound_followup', 'ding-dong');
+
+        $this->actingAsAdmin($this->sectionHead());
+        $this->putJson('/api/admin/ringtone-default', ['sound_followup' => null])->assertOk()
+            ->assertJsonPath('result.ringtone_default.sound_followup', null)
+            ->assertJsonPath('result.ringtone_default.sound', 'bell');
+        $this->assertDatabaseCount('ringtone_settings', 1);
+    }
+
+    public function test_the_followup_default_rejects_bad_and_foreign_sounds(): void
+    {
+        $this->actingAsAdmin($this->sectionHead());
+        $engineeringOnly = RingtoneFactory::new()->forDepartment($this->engineeringDepartment()->id)->create();
+        $inactive = RingtoneFactory::new()->inactive()->create();
+
+        foreach (['nope', "upload:{$engineeringOnly->id}", "upload:{$inactive->id}", 'upload:abc'] as $value) {
+            $this->putJson('/api/admin/ringtone-default', ['sound_followup' => $value])
+                ->assertUnprocessable()->assertJsonValidationErrors('sound_followup');
+        }
+
+        $this->putJson('/api/admin/ringtone-default', ['department_id' => $this->engineeringDepartment()->id, 'sound_followup' => "upload:{$engineeringOnly->id}"])->assertOk();
+        $this->assertDatabaseCount('ringtone_settings', 1);
+    }
+
     public function test_the_head_can_read_and_set_another_departments_default(): void
     {
         $this->actingAsAdmin($this->sectionHead());
         $engineering = $this->engineeringDepartment()->id;
 
         $this->putJson('/api/admin/ringtone-default', ['department_id' => $engineering, 'sound' => 'beep'])->assertOk()
-            ->assertJsonPath('result.ringtone_default', ['department_id' => $engineering, 'sound' => 'beep', 'sound_urgent' => null]);
+            ->assertJsonPath('result.ringtone_default', ['department_id' => $engineering, 'sound' => 'beep', 'sound_urgent' => null, 'sound_followup' => null]);
 
         $this->getJson("/api/admin/ringtone-default?department_id={$engineering}")->assertOk()
             ->assertJsonPath('result.ringtone_default.sound', 'beep');

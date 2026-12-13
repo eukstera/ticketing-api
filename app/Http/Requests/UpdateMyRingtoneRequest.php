@@ -27,6 +27,7 @@ class UpdateMyRingtoneRequest extends FormRequest
         return [
             'sound' => ['sometimes', 'nullable', 'string', 'max:40', $soundRule],
             'sound_urgent' => ['sometimes', 'nullable', 'string', 'max:40', $soundRule],
+            'sound_followup' => ['sometimes', 'nullable', 'string', 'max:40', $soundRule],
             'volume' => ['sometimes', 'nullable', 'integer', 'between:0,100'],
             'repeat' => ['sometimes', 'nullable', 'boolean'],
             'enabled' => ['sometimes', 'nullable', 'boolean'],

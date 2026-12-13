@@ -19,6 +19,7 @@ return [
     'defaults' => [
         'sound' => 'chime',
         'sound_urgent' => 'alert',
+        'sound_followup' => 'ding-dong',
         'volume' => 60,
         'repeat' => false,
         'enabled' => true,
