@@ -55,7 +55,7 @@ class TicketChatTest extends ApiTestCase
 
     // ------------------------------------------------------------- public identity and list
 
-    public function test_the_ticket_number_alone_identifies_the_ticket_and_the_name_is_only_a_display_name(): void
+    public function test_the_ticket_number_alone_identifies_the_ticket_and_the_typed_name_is_ignored(): void
     {
         $ticket = $this->ticket();
 
@@ -63,11 +63,15 @@ class TicketChatTest extends ApiTestCase
         $this->postJson('/api/track/messages', ['ticket_number' => $ticket->ticket_number, 'requestor' => 'Someone Else'])->assertOk();
         $this->postJson('/api/track/messages', ['ticket_number' => '99-999-2099'])->assertNotFound()->assertJsonPath('message', 'Ticket not found.');
 
+        // The name on the requester's messages is the requester named on the ticket, never a typed name.
         $anonymous = $this->postJson('/api/track/messages/send', ['ticket_number' => $ticket->ticket_number, 'body' => 'Hello'])->assertCreated();
-        $this->assertSame('Requester', $anonymous->json('result.message.name'));
+        $this->assertSame('Juan Dela Cruz', $anonymous->json('result.message.name'));
 
         $named = $this->postJson('/api/track/messages/send', ['ticket_number' => $ticket->ticket_number, 'requestor' => '  Maria  ', 'body' => 'Hi'])->assertCreated();
-        $this->assertSame('Maria', $named->json('result.message.name'));
+        $this->assertSame('Juan Dela Cruz', $named->json('result.message.name'));
+
+        TicketDateActivity::where('ticket_id', $ticket->id)->where('date_category_id', 1)->update(['requestor' => null]);
+        $this->assertSame('Requester', $this->postJson('/api/track/messages/send', ['ticket_number' => $ticket->ticket_number, 'body' => 'Again'])->json('result.message.name'));
 
         $ticket->delete();
         $this->postJson('/api/track/messages', ['ticket_number' => $ticket->ticket_number])->assertNotFound();

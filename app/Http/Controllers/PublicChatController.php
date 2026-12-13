@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\PublicChatRequest;
 use App\Http\Requests\SendPublicMessageRequest;
 use App\Models\Ticket;
+use App\Models\TicketDateActivity;
 use App\Models\TicketMessage;
 use App\Services\RequesterIdentity;
 use App\Services\TicketChat;
@@ -74,7 +75,7 @@ class PublicChatController extends Controller
                 'ticket_id' => $ticket->id,
                 'sender' => TicketMessage::REQUESTER,
                 'user_id' => null,
-                'sender_name' => mb_substr(trim((string) $request->validated('requestor')) !== '' ? trim((string) $request->validated('requestor')) : 'Requester', 0, 80),
+                'sender_name' => $this->requesterName($ticket),
                 'body' => $request->validated('body') ?? TicketChat::DEFAULT_FOLLOW_UP_BODY,
                 'is_follow_up' => $followUp,
             ]);
@@ -85,6 +86,22 @@ class PublicChatController extends Controller
         }
 
         return $this->success('Message sent', ['result' => ['message' => $this->chat->presentPublic($message)] + array_diff_key($this->state($ticket), ['can_message' => 1])], 201);
+    }
+
+    /**
+     * The name shown on the requester's messages: the requester named on the ticket (as the staff see it in the
+     * ticket details), never a name typed into the chat, so the thread reads the same for everyone. "Requester"
+     * when the ticket has none.
+     */
+    private function requesterName(Ticket $ticket): string
+    {
+        $name = trim((string) TicketDateActivity::query()
+            ->where('ticket_id', $ticket->id)
+            ->where('date_category_id', 1)
+            ->orderBy('id')
+            ->value('requestor'));
+
+        return mb_substr($name !== '' ? $name : 'Requester', 0, 80);
     }
 
     /**
