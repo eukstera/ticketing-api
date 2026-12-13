@@ -22,7 +22,7 @@ class TicketPolicy
      *
      * @var list<string>
      */
-    private const ENCODER_BLOCKED = ['assign', 'take', 'markFalseAlarm', 'complete', 'reopen', 'closeOnBehalf', 'resendConfirmation', 'comment', 'fillBlank', 'voidBlank'];
+    private const ENCODER_BLOCKED = ['assign', 'take', 'markFalseAlarm', 'complete', 'reopen', 'closeOnBehalf', 'resendConfirmation', 'comment', 'fillBlank', 'voidBlank', 'hold', 'resume'];
 
     /**
      * Administrators pass every ticket ability except completing: only the
@@ -133,6 +133,28 @@ class TicketPolicy
         return $this->allowIf(
             $this->isAssignee($user, $ticket),
             'Only the member who took this ticket can complete it.'
+        );
+    }
+
+    /**
+     * Section Heads pass in before(); otherwise only the member who took the ticket puts it on hold.
+     */
+    public function hold(User $user, Ticket $ticket): Response
+    {
+        return $this->allowIf(
+            $this->isAssignee($user, $ticket),
+            'Only the member who took this ticket or a Section Head can put it on hold.'
+        );
+    }
+
+    /**
+     * Section Heads pass in before(); otherwise only the member who took the ticket resumes it.
+     */
+    public function resume(User $user, Ticket $ticket): Response
+    {
+        return $this->allowIf(
+            $this->isAssignee($user, $ticket),
+            'Only the member who took this ticket or a Section Head can resume it.'
         );
     }
 

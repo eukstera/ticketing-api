@@ -5,9 +5,10 @@ namespace App\Http\Resources;
 use App\Models\Ticket;
 use App\Models\TicketDateActivity;
 use App\Models\User;
+use App\Services\TicketHold;
+use App\Services\TicketMeasures;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
-use Illuminate\Support\Carbon;
 
 /**
  * @mixin Ticket
@@ -42,7 +43,7 @@ class TicketDetailResource extends JsonResource
     {
         $requested = $this->dateActivities->first(fn (TicketDateActivity $activity) => $activity->dateCategory?->category === 'Requested Date');
         $clockStart = $this->clockStartedAt();
-        $dueAt = $this->dueAt();
+        $measures = app(TicketMeasures::class)->for($this->resource, $this->ticketStatus->label, (int) $this->priority->sla_days);
 
         return [
             'id' => $this->id,
@@ -61,8 +62,11 @@ class TicketDetailResource extends JsonResource
             'details' => $this->details(),
             'requester' => $this->requester($requested),
             'assignee' => $this->assignedUser ? $this->person($this->assignedUser) : null,
-            'is_overdue' => $this->isOverdue($dueAt),
-            'due_at' => $dueAt?->toIso8601String(),
+            ...$measures,
+            'on_hold_days' => $this->heldWorkingDays(),
+            'can_hold' => app(TicketHold::class)->canHold($request->user(), $this->resource, $this->ticketStatus->label),
+            'can_resume' => app(TicketHold::class)->canResume($request->user(), $this->resource, $this->ticketStatus->label),
+            'hold' => $this->hold(),
             'timeline' => $this->dateActivities
                 ->sortBy(fn (TicketDateActivity $activity) => [$activity->dateCategory?->category === 'Requested Date' ? 0 : 1, $activity->id])
                 ->values()
@@ -95,6 +99,19 @@ class TicketDetailResource extends JsonResource
             'created_at' => $this->created_at?->toIso8601String(),
             'updated_at' => $this->updated_at?->toIso8601String(),
         ];
+    }
+
+    /**
+     * Why, until when and by whom the ticket is on hold, from its latest "On Hold Date" entry; null
+     * unless it is Pending right now.
+     *
+     * @return array{reason: string, expected_date: ?string, held_at: ?string, held_by: ?array{id: int, name: string}}|null
+     */
+    private function hold(): ?array
+    {
+        $activity = $this->ticketStatus->label === 'Pending' ? $this->latestActivity('On Hold Date') : null;
+
+        return app(TicketHold::class)->block($activity);
     }
 
     /**
@@ -227,10 +244,5 @@ class TicketDetailResource extends JsonResource
     private function person(User $user): array
     {
         return ['id' => $user->id, 'first_name' => $user->first_name, 'last_name' => $user->last_name];
-    }
-
-    private function isOverdue(?Carbon $dueAt): bool
-    {
-        return Ticket::isPastDue($this->ticketStatus->label, $dueAt);
     }
 }

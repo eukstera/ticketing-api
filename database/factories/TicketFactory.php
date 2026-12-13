@@ -23,6 +23,8 @@ class TicketFactory extends Factory
 
     protected bool $withoutDetails = false;
 
+    protected ?Carbon $takenAt = null;
+
     /**
      * @return array<string, mixed>
      */
@@ -110,10 +112,22 @@ class TicketFactory extends Factory
         return $clone;
     }
 
+    /**
+     * Sets when the ticket was taken (its Assigned Date entry); by default it is the request moment.
+     */
+    public function takenAt(Carbon|string $moment): static
+    {
+        $clone = $this->newInstance();
+        $clone->takenAt = Carbon::parse($moment);
+
+        return $clone;
+    }
+
     protected function newInstance(array $arguments = [])
     {
         $instance = parent::newInstance($arguments);
         $instance->withoutDetails = $this->withoutDetails;
+        $instance->takenAt = $this->takenAt;
 
         return $instance;
     }
@@ -150,7 +164,8 @@ class TicketFactory extends Factory
 
         $assignee = User::query()->find($ticket->assigned_user);
 
-        TicketDateActivityFactory::new()->for($ticket, 'ticket')->assigned($assignee)->create();
+        $takenAt = $this->takenAt ?? $ticket->created_at;
+        TicketDateActivityFactory::new()->for($ticket, 'ticket')->assigned($assignee)->create(['created_at' => $takenAt, 'updated_at' => $takenAt]);
 
         if ($ticket->status_id === $completedId) {
             TicketDateActivityFactory::new()->for($ticket, 'ticket')->completed($assignee)->create();

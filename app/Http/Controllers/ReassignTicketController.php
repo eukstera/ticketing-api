@@ -29,7 +29,7 @@ class ReassignTicketController extends Controller
 
     private const FINISHED = ['Pending Confirmation', 'Completed'];
 
-    private const ALLOWED = ['In-progress', 'Overdue', 'Pending Confirmation', 'Completed'];
+    private const ALLOWED = ['In-progress', 'Overdue', 'Pending', 'Pending Confirmation', 'Completed'];
 
     public function __invoke(ReassignTicketRequest $request, Ticket $ticket): JsonResponse
     {

@@ -173,10 +173,13 @@ class TicketDetailTest extends ApiTestCase
         $this->travelTo('2026-05-20 12:00:00');
         $this->actingAsUser($this->itUser());
         $priority = PriorityFactory::new()->slaDays(2)->create(['department_id' => $this->itDepartment()->id]);
-        $late = $this->itTicketWith(null, null, '2026-05-17 09:00:00');
+        $late = $this->itTicketWith($this->itUser(), null, '2026-05-17 09:00:00');
         $late->update(['priority_id' => $priority->id]);
-        $fresh = $this->itTicketWith(null, null, '2026-05-19 09:00:00');
+        $fresh = $this->itTicketWith($this->itUser(), null, '2026-05-19 09:00:00');
         $fresh->update(['priority_id' => $priority->id]);
+        // An Open ticket only has the take timer: no resolve due date and never overdue.
+        $open = $this->itTicketWith(null, null, '2026-05-01 09:00:00');
+        $open->update(['priority_id' => $priority->id]);
 
         $lateTicket = $this->getJson("/api/tickets/{$late->id}")->assertOk()->json('result.ticket');
         $freshTicket = $this->getJson("/api/tickets/{$fresh->id}")->assertOk()->json('result.ticket');
@@ -187,6 +190,11 @@ class TicketDetailTest extends ApiTestCase
         $this->assertFalse($freshTicket['is_overdue']);
         $this->assertSame('2026-05-21', Carbon::parse($freshTicket['due_at'])->format('Y-m-d'));
         $this->assertSame(2, $freshTicket['priority']['sla_days']);
+
+        $openTicket = $this->getJson("/api/tickets/{$open->id}")->assertOk()->json('result.ticket');
+        $this->assertNull($openTicket['due_at']);
+        $this->assertNull($openTicket['resolve_due_at']);
+        $this->assertFalse($openTicket['is_overdue']);
     }
 
     public function test_in_progress_tickets_past_due_are_overdue_before_the_status_is_flipped(): void

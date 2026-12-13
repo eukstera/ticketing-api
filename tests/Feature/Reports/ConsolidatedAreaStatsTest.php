@@ -109,7 +109,7 @@ class ConsolidatedAreaStatsTest extends ApiTestCase
 
         $this->assertSame(['Pharmacy', 'Admin', 'ICU'], array_column($stats, 'name'));
         $pharmacy = $stats[0];
-        $this->assertSame(['name', 'count', 'completed', 'overdue', 'avg_satisfaction', 'avg_resolution_minutes'], array_keys($pharmacy));
+        $this->assertSame(['name', 'count', 'completed', 'overdue', 'avg_satisfaction', 'avg_resolution_minutes', 'avg_take_minutes', 'avg_resolve_minutes'], array_keys($pharmacy));
         $this->assertSame(4, $pharmacy['count']);
         $this->assertSame(2, $pharmacy['completed']);
         $this->assertSame(1, $pharmacy['overdue']);
@@ -117,7 +117,7 @@ class ConsolidatedAreaStatsTest extends ApiTestCase
         $this->assertEquals(180, $pharmacy['avg_resolution_minutes']);
 
         $icu = $stats[2];
-        $this->assertSame(['count' => 1, 'completed' => 0, 'overdue' => 0, 'avg_satisfaction' => null, 'avg_resolution_minutes' => null], array_diff_key($icu, ['name' => 1]));
+        $this->assertSame(['count' => 1, 'completed' => 0, 'overdue' => 0, 'avg_satisfaction' => null, 'avg_resolution_minutes' => null, 'avg_take_minutes' => null, 'avg_resolve_minutes' => null], array_diff_key($icu, ['name' => 1]));
     }
 
     public function test_the_averages_use_the_same_definitions_as_the_summary(): void
@@ -217,7 +217,7 @@ class ConsolidatedAreaStatsTest extends ApiTestCase
         $this->assertSame('Reported as not fixed', $tickets->getCell('O1')->getValue());
         $this->assertSame('Action taken', $tickets->getCell('P1')->getValue());
         $this->assertSame('Void reason', $tickets->getCell('Q1')->getValue());
-        $this->assertSame('A1:Q7', $tickets->getAutoFilter()->getRange());
+        $this->assertSame('A1:S7', $tickets->getAutoFilter()->getRange());
         $remarks = array_filter(array_map(fn (int $row) => $tickets->getCell("N{$row}")->getValue(), range(2, 7)));
         $this->assertSame(['Very fast service'], array_values($remarks));
 

@@ -84,7 +84,7 @@ final class JobOrderData
             equipment: self::limit($ticket->devices->map(fn ($device) => $device->qty > 1 ? "{$device->device} x{$device->qty}" : $device->device)->implode(', '), 28),
             detailLines: self::detailLines(trim((string) preg_replace('/\s+/u', ' ', (string) ($details?->remarks ?: $label)))),
             priority: $priority,
-            expectedDate: $priority === null ? null : $ticket->dueAt()?->format('M j, Y'),
+            expectedDate: $priority === null ? null : $ticket->expectedDueAt()?->format('M j, Y'),
             requesterName: self::limit($requesterName, 24),
             requesterDesignation: self::limit($requested?->user?->designation?->designation, 38),
             requestedDate: $requested?->created_at?->format('M j, Y'),

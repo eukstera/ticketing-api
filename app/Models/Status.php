@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 
 /**
  * A ticket status: Open 1, In-progress 2, Completed 3, Overdue 4, False Alarm 5, Pending Confirmation
- * 6, Blank 7, Void 8.
+ * 6, Blank 7, Void 8, Pending 9 (on hold, waiting for parts).
  */
 class Status extends Model
 {

@@ -202,8 +202,77 @@ class Ticket extends Model
     }
 
     /**
-     * Working days (Monday to Friday), matching tickets:promote-overdue: a ticket
-     * is due at the start of the day sla_days working days after its clock started.
+     * When the ticket was taken: its first Assigned Date activity. A reopen clears the earlier ones, so a
+     * ticket that was reopened and taken again counts from the new take. Null while nobody has taken it.
+     */
+    public function takenAt(): ?Carbon
+    {
+        return $this->dateActivities
+            ->filter(fn (TicketDateActivity $activity) => $activity->dateCategory?->category === 'Assigned Date')
+            ->sortBy('id')
+            ->first()?->created_at;
+    }
+
+    /**
+     * Where the resolve clock starts: the take. A ticket that has no Assigned Date entry but is no longer
+     * Open (older data) falls back to its clock start; an Open ticket has no resolve clock yet.
+     */
+    public function resolveStartedAt(): ?Carbon
+    {
+        $taken = $this->takenAt();
+
+        if ($taken !== null) {
+            return $taken;
+        }
+
+        return $this->statusLabel() === 'Open' ? null : $this->clockStartedAt();
+    }
+
+    /**
+     * The expected resolve date: the due date once taken, before that the SLA counted from the clock start
+     * (what the printed job order shows for a ticket nobody has taken yet).
+     */
+    public function expectedDueAt(): ?Carbon
+    {
+        $slaDays = (int) $this->priority->sla_days;
+        $start = $this->clockStartedAt();
+
+        return $this->dueAtWithin($slaDays)
+            ?? ($start !== null && $slaDays > 0 ? app(WorkingCalendar::class)->dueAt($start, $slaDays) : null);
+    }
+
+    /**
+     * The periods the ticket spent on hold: each "On Hold Date" up to the next "Resumed Date" (null end
+     * while it is still on hold).
+     *
+     * @return list<array{0: Carbon, 1: ?Carbon}>
+     */
+    public function holdPeriods(): array
+    {
+        $activities = $this->dateActivities->sortBy('id')->values();
+        $periods = [];
+
+        foreach ($activities as $hold) {
+            if ($hold->dateCategory?->category !== 'On Hold Date') {
+                continue;
+            }
+
+            $next = $activities->first(fn (TicketDateActivity $activity) => $activity->id > $hold->id
+                && in_array($activity->dateCategory?->category, ['On Hold Date', 'Resumed Date'], true));
+
+            if ($next === null) {
+                $periods[] = [$hold->created_at, null];
+            } elseif ($next->dateCategory?->category === 'Resumed Date') {
+                $periods[] = [$hold->created_at, $next->created_at];
+            }
+        }
+
+        return $periods;
+    }
+
+    /**
+     * Working days (Monday to Friday), matching tickets:promote-overdue: a ticket is due at the start
+     * of the day sla_days working days after it was taken, plus the working days spent on hold.
      */
     public function dueAt(): ?Carbon
     {
@@ -215,26 +284,75 @@ class Ticket extends Model
      */
     public function dueAtWithin(int $slaDays): ?Carbon
     {
-        $start = $this->clockStartedAt();
+        $start = $this->resolveStartedAt();
 
         if ($start === null || $slaDays <= 0) {
             return null;
         }
 
-        return app(WorkingCalendar::class)->dueAt($start, $slaDays);
+        // Time on hold (Pending, waiting for parts) is given back in whole working days.
+        return app(WorkingCalendar::class)->dueAt($start, $slaDays + $this->heldWorkingDays());
     }
 
     /**
-     * Whether a ticket in this status counts as overdue now: the Overdue status itself,
-     * or an unfinished ticket whose due moment has passed. Finished, rejected,
-     * blank and void tickets never are.
+     * The working days (Monday to Friday) the ticket has spent on hold since its clock started. Each
+     * "On Hold Date" is paired with the next "Resumed Date", or with now while the ticket is still
+     * Pending; the days counted are d with hold day <= d < resume day, so a hold and resume on the
+     * same day count 0.
+     */
+    public function heldWorkingDays(): int
+    {
+        $start = $this->clockStartedAt();
+
+        if ($start === null) {
+            return 0;
+        }
+
+        $calendar = app(WorkingCalendar::class);
+        $days = 0;
+
+        foreach ($this->holdPeriods() as [$heldAt, $resumedAt]) {
+            $end = $resumedAt ?? ($this->statusLabel() === 'Pending' ? now() : null);
+
+            if ($heldAt->lt($start) || $end === null) {
+                continue;
+            }
+
+            for ($day = $heldAt->copy()->startOfDay(); $day->lt($end->copy()->startOfDay()); $day->addDay()) {
+                if ($calendar->isWorkingDay($day)) {
+                    $days++;
+                }
+            }
+        }
+
+        return $days;
+    }
+
+    /**
+     * The status label: from the loaded relation, or the "status" alias the list query selects.
+     */
+    public function statusLabel(): ?string
+    {
+        if ($this->relationLoaded('ticketStatus')) {
+            return $this->ticketStatus?->label;
+        }
+
+        $alias = $this->attributes['status'] ?? null;
+
+        return is_string($alias) && ! is_numeric($alias) ? $alias : $this->ticketStatus?->label;
+    }
+
+    /**
+     * Whether a ticket in this status counts as overdue now (late to resolve): the Overdue status
+     * itself, or an In-progress ticket whose resolve due moment has passed. Open (it only has the take
+     * timer), finished, rejected, on-hold, blank and void tickets never are.
      */
     public static function isPastDue(string $statusLabel, ?Carbon $dueAt): bool
     {
         return match ($statusLabel) {
             'Overdue' => true,
-            'Completed', 'Pending Confirmation', 'False Alarm', 'Blank', 'Void' => false,
-            default => $dueAt !== null && now()->greaterThanOrEqualTo($dueAt),
+            'In-progress' => $dueAt !== null && now()->greaterThanOrEqualTo($dueAt),
+            default => false,
         };
     }
 }

@@ -387,7 +387,7 @@ class TicketingController extends Controller
     /**
      * POST /api/tickets/{ticket}/assign. Assign or take a ticket. Who may do it is checked in
      * AssignTicketRequest. Locks the row so that when two people take the same ticket the first wins; only
-     * an admin may reassign a taken ticket. Completed, False Alarm, Blank, Void and Pending Confirmation
+     * an admin may reassign a taken ticket. Completed, False Alarm, Blank, Void, Pending (on hold) and Pending Confirmation
      * tickets answer 409.
      */
     public function assignTicket(AssignTicketRequest $request, Ticket $ticket)
@@ -407,6 +407,10 @@ class TicketingController extends Controller
 
         if ($ticket->ticketStatus->label === 'Pending Confirmation') {
             return $this->error("A ticket waiting for the requester's confirmation cannot be reassigned.", 409);
+        }
+
+        if ($ticket->ticketStatus->label === 'Pending') {
+            return $this->error('A ticket on hold cannot be assigned. Resume it first, or change the assigned personnel.', 409);
         }
 
         $taken = DB::transaction(function () use ($request, $ticket) {
@@ -513,6 +517,7 @@ class TicketingController extends Controller
             'overdue' => (int) ($statusCounts['Overdue'] ?? 0),
             'false_alarm' => (int) ($statusCounts['False Alarm'] ?? 0),
             'pending_confirmation' => (int) ($statusCounts['Pending Confirmation'] ?? 0),
+            'pending' => (int) ($statusCounts['Pending'] ?? 0),
             'blank' => (int) ($statusCounts['Blank'] ?? 0),
             'void' => (int) ($statusCounts['Void'] ?? 0),
         ];

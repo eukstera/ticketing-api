@@ -3,7 +3,9 @@
 namespace Tests\Feature\Tickets;
 
 use App\Models\Priority;
+use App\Models\Status;
 use App\Models\Ticket;
+use App\Models\TicketDateActivity;
 use App\Models\User;
 use Database\Factories\NatureOfWorkFactory;
 use Database\Factories\StatusFactory;
@@ -40,6 +42,23 @@ class TicketListTest extends ApiTestCase
             ->create(['requestor' => $requestor ?? 'Some Requester', 'created_at' => $requestedAt]);
 
         return $record;
+    }
+
+    /**
+     * Marks the ticket as taken (In-progress with an Assigned Date entry) at the given moment.
+     */
+    private function take(Ticket $ticket, string $at): void
+    {
+        $user = $this->itUser();
+        $ticket->update(['assigned_user' => $user->id, 'status_id' => Status::where('label', 'In-progress')->value('id')]);
+        TicketDateActivity::unguarded(fn () => TicketDateActivity::create([
+            'ticket_id' => $ticket->id,
+            'date_category_id' => 2,
+            'user_id' => $user->id,
+            'status' => 1,
+            'created_at' => $at,
+            'updated_at' => $at,
+        ]));
     }
 
     /**
@@ -89,6 +108,9 @@ class TicketListTest extends ApiTestCase
         $late = $this->itTicket(['priority_id' => $priority->id], [], null, '2026-05-15 09:00:00');
         // Tuesday 19 May: due Thursday 21 May.
         $fresh = $this->itTicket(['priority_id' => $priority->id], [], null, '2026-05-19 09:00:00');
+        // The resolve clock starts at the take, so both are taken at their request time.
+        $this->take($late, '2026-05-15 09:00:00');
+        $this->take($fresh, '2026-05-19 09:00:00');
 
         $rows = collect($this->getJson(self::URL)->assertOk()->json('result.ticket.data'));
 
@@ -251,7 +273,7 @@ class TicketListTest extends ApiTestCase
 
         $this->assertSame(['id' => null, 'label' => 'All', 'count' => 3], $counts[0]);
         $byLabel = collect($counts)->keyBy('label');
-        $this->assertSame(['All', 'Open', 'In-progress', 'Completed', 'Overdue', 'False Alarm', 'Pending Confirmation', 'Blank', 'Void'], $byLabel->keys()->all());
+        $this->assertSame(['All', 'Open', 'In-progress', 'Completed', 'Overdue', 'False Alarm', 'Pending Confirmation', 'Blank', 'Void', 'Pending'], $byLabel->keys()->all());
         $this->assertSame(2, $byLabel['Open']['count']);
         $this->assertSame(0, $byLabel['In-progress']['count']);
         $this->assertSame(1, $byLabel['Completed']['count']);

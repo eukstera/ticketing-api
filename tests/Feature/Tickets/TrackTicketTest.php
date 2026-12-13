@@ -60,7 +60,7 @@ class TrackTicketTest extends ApiTestCase
             ->assertJsonPath('result.ticket.assigned_at', null)
             ->assertJsonPath('result.ticket.completed_at', null)
             ->assertJsonStructure(['result' => ['ticket' => [
-                'ticket_number', 'status', 'priority', 'department', 'name_of_area', 'details',
+                'ticket_number', 'status', 'on_hold', 'priority', 'department', 'name_of_area', 'details',
                 'requested_at', 'assigned_at', 'completed_at',
             ]]]);
     }
@@ -164,7 +164,7 @@ class TrackTicketTest extends ApiTestCase
             ->assertJsonPath('result.ticket.name_of_area', 'Pharmacy');
 
         $this->assertSame(
-            ['ticket_number', 'status', 'priority', 'department', 'name_of_area', 'requested_at', 'assigned_at', 'completed_at'],
+            ['ticket_number', 'status', 'on_hold', 'priority', 'department', 'name_of_area', 'requested_at', 'assigned_at', 'completed_at'],
             array_keys($response->json('result.ticket'))
         );
         $this->assertStringNotContainsString('Printer jam', $response->getContent());

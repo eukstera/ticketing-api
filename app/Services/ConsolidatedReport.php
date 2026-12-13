@@ -21,8 +21,9 @@ use Illuminate\Support\Collection;
  * The consolidated report of one handling department: the filtered ticket
  * rows, their KPIs and the breakdowns behind the charts. Resolution time runs
  * from when the SLA clock started (request, or the latest reopen) to the
- * completion; "within SLA" uses the same whole-calendar-day rule as
- * tickets:promote-overdue.
+ * completion. Take time runs from that clock start to the take, resolve time from the take to the
+ * completion minus the time on hold; "within SLA" means completed before the resolve due date, as
+ * tickets:promote-overdue counts it.
  */
 class ConsolidatedReport
 {
@@ -103,9 +104,10 @@ class ConsolidatedReport
 
         $slaDays = (int) ($ticket->priority->sla_days ?? 0);
         $minutes = $completedAt !== null && $clockStart !== null ? (int) abs($clockStart->diffInMinutes($completedAt)) : null;
-        $withinSla = $completedAt !== null && $clockStart !== null && $slaDays > 0
-            ? $completedAt->lt(app(WorkingCalendar::class)->dueAt($clockStart, $slaDays))
-            : null;
+        // Within SLA: completed before the resolve due date (the take plus the SLA days plus the days on hold).
+        $resolveDue = $completedAt !== null && $slaDays > 0 ? $ticket->dueAtWithin($slaDays) : null;
+        $withinSla = $completedAt !== null && $resolveDue !== null ? $completedAt->lt($resolveDue) : null;
+        $measures = app(TicketMeasures::class);
 
         $confirmations = $ticket->confirmations->sortBy('id');
         $standing = $isDone ? $confirmations->last() : null;
@@ -138,6 +140,8 @@ class ConsolidatedReport
             'handled_by' => $ticket->assignedUser ? trim($ticket->assignedUser->first_name.' '.$ticket->assignedUser->last_name) : null,
             'completed_at' => $completedAt,
             'resolution_minutes' => $minutes,
+            'take_minutes' => $measures->take($ticket, $status)['take_minutes'],
+            'resolve_minutes' => $measures->resolveMinutes($ticket, $status),
             'within_sla' => $withinSla,
             'is_overdue' => $status === 'Overdue',
             'is_false_alarm' => $status === 'False Alarm',
@@ -197,6 +201,8 @@ class ConsolidatedReport
             'completed' => $completed->count(),
             'within_sla_percent' => $percent($slaRated->where('within_sla', true)->count(), $slaRated->count()),
             'avg_resolution_minutes' => $average($completed->pluck('resolution_minutes')->filter(fn ($m) => $m !== null), 0),
+            'avg_take_minutes' => $average($rows->pluck('take_minutes')->filter(fn ($m) => $m !== null), 0),
+            'avg_resolve_minutes' => $average($rows->pluck('resolve_minutes')->filter(fn ($m) => $m !== null), 0),
             'overdue' => $rows->where('is_overdue', true)->count(),
             'false_alarm_rate_percent' => $percent($falseAlarms->count(), $total),
             'false_alarms' => $falseAlarms->count(),
@@ -228,7 +234,7 @@ class ConsolidatedReport
      *
      * @param  Collection<int, array<string, mixed>>  $allRows  the rows of the full filter set
      * @param  array<string, mixed>  $filters
-     * @return list<array{name: string, count: int, completed: int, overdue: int, avg_satisfaction: ?float, avg_resolution_minutes: ?float}>
+     * @return list<array{name: string, count: int, completed: int, overdue: int, avg_satisfaction: ?float, avg_resolution_minutes: ?float, avg_take_minutes: ?float, avg_resolve_minutes: ?float}>
      */
     private function areaStats(Collection $allRows, int $departmentId, array $filters, callable $average): array
     {
@@ -247,6 +253,8 @@ class ConsolidatedReport
                 'overdue' => $group->where('is_overdue', true)->count(),
                 'avg_satisfaction' => $average($group->whereNotNull('survey_score')->pluck('survey_score')),
                 'avg_resolution_minutes' => $average($group->whereNotNull('completed_at')->pluck('resolution_minutes')->filter(fn ($m) => $m !== null), 0),
+                'avg_take_minutes' => $average($group->pluck('take_minutes')->filter(fn ($m) => $m !== null), 0),
+                'avg_resolve_minutes' => $average($group->pluck('resolve_minutes')->filter(fn ($m) => $m !== null), 0),
             ])
             ->sort(fn (array $a, array $b) => [$b['count'], mb_strtolower($a['name'])] <=> [$a['count'], mb_strtolower($b['name'])])
             ->values()
@@ -370,6 +378,8 @@ class ConsolidatedReport
                     'completed' => $group->whereNotNull('completed_at')->count(),
                     'within_sla_percent' => $percent($rated->where('within_sla', true)->count(), $rated->count()),
                     'avg_resolution_minutes' => $average($minutes, 0),
+                    'avg_take_minutes' => $average($group->pluck('take_minutes')->filter(fn ($m) => $m !== null), 0),
+                    'avg_resolve_minutes' => $average($group->pluck('resolve_minutes')->filter(fn ($m) => $m !== null), 0),
                     'overdue' => $group->where('is_overdue', true)->count(),
                     'false_alarms' => $group->where('is_false_alarm', true)->count(),
                     'avg_satisfaction' => $average($group->whereNotNull('survey_score')->pluck('survey_score')),
@@ -465,6 +475,8 @@ class ConsolidatedReport
             'handled_by' => $row['handled_by'],
             'completed_at' => $row['completed_at']?->toIso8601String(),
             'resolution_minutes' => $row['resolution_minutes'],
+            'take_minutes' => $row['take_minutes'],
+            'resolve_minutes' => $row['resolve_minutes'],
             'within_sla' => $row['within_sla'],
             'is_overdue' => $row['is_overdue'],
             'is_void' => $row['is_void'],

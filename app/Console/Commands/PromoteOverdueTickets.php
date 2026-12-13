@@ -10,12 +10,13 @@ use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 
 /**
- * Scheduled every 5 minutes. Moves Open and In-progress tickets to Overdue once their SLA, counted in
- * working days (WorkingCalendar), has passed. A calendar-day query narrows the rows first, then each
- * ticket gets the exact working-day check.
+ * Scheduled every 5 minutes. Moves In-progress tickets to Overdue once their resolve due date (the take
+ * plus the priority's SLA in working days, plus the days on hold) has passed. Open tickets only have the
+ * take timer and never turn Overdue; an Overdue ticket nobody has taken (older data) is put back to Open.
+ * A calendar-day query narrows the rows first, then each ticket gets the exact working-day check.
  */
 #[Signature('tickets:promote-overdue')]
-#[Description('Mark Open and In-progress tickets as Overdue once their priority SLA (in working days, Monday to Friday) has passed')]
+#[Description('Mark In-progress tickets as Overdue once their resolve SLA (in working days, Monday to Friday, from the take) has passed')]
 class PromoteOverdueTickets extends Command
 {
     /**
@@ -31,6 +32,9 @@ class PromoteOverdueTickets extends Command
             return self::FAILURE;
         }
 
+        // Overdue only ever means late to resolve: with nobody assigned it was just never taken.
+        $healed = Ticket::where('status_id', $statusIds['Overdue'])->whereNull('assigned_user')->update(['status_id' => $statusIds['Open']]);
+
         $promoted = 0;
 
         foreach (Priority::where('sla_days', '>', 0)->get() as $priority) {
@@ -39,21 +43,21 @@ class PromoteOverdueTickets extends Command
             $cutoff = now()->subDays($priority->sla_days)->endOfDay();
 
             $dueIds = Ticket::where('priority_id', $priority->id)
-                ->whereIn('status_id', [$statusIds['Open'], $statusIds['In-progress']])
+                ->where('status_id', $statusIds['In-progress'])
                 ->whereHas('dateActivities', function ($query) use ($cutoff) {
                     $query->where('created_at', '<=', $cutoff)
                         ->whereHas('dateCategory', fn ($category) => $category->where('category', 'Requested Date'));
                 })
                 ->with(['priority', 'dateActivities.dateCategory'])
                 ->get()
-                // The clock is the request, or a later reopen; the due moment skips weekends.
+                // The resolve clock starts at the take; the due moment skips weekends and the time on hold.
                 ->filter(fn (Ticket $ticket) => ($dueAt = $ticket->dueAt()) !== null && now()->greaterThanOrEqualTo($dueAt))
                 ->pluck('id');
 
             $promoted += Ticket::whereIn('id', $dueIds)->update(['status_id' => $statusIds['Overdue']]);
         }
 
-        $this->info("Promoted {$promoted} ticket(s) to Overdue.");
+        $this->info("Promoted {$promoted} ticket(s) to Overdue".($healed > 0 ? "; put {$healed} untaken Overdue ticket(s) back to Open" : '').'.');
 
         return self::SUCCESS;
     }

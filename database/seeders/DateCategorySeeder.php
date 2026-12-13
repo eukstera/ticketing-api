@@ -25,6 +25,8 @@ class DateCategorySeeder extends Seeder
             ['category' => 'Filled In Date', 'created_at' => $now, 'updated_at' => $now],
             ['category' => 'Void Date', 'created_at' => $now, 'updated_at' => $now],
             ['category' => 'Reassigned Date', 'created_at' => $now, 'updated_at' => $now],
+            ['category' => 'On Hold Date', 'created_at' => $now, 'updated_at' => $now],
+            ['category' => 'Resumed Date', 'created_at' => $now, 'updated_at' => $now],
         ];
 
         DateCategory::insert($data);

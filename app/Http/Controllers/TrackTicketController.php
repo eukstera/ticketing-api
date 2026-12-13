@@ -45,6 +45,7 @@ class TrackTicketController extends Controller
         $payload = [
             'ticket_number' => $ticket->ticket_number,
             'status' => $ticket->ticketStatus->label,
+            'on_hold' => $ticket->ticketStatus->label === 'Pending',
             'priority' => $ticket->priority->level,
             'department' => $ticket->handlingDepartment?->department,
             'name_of_area' => ($ticket->itDetails ?? $ticket->engineeringDetails)?->name_of_area,

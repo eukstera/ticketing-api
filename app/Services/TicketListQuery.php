@@ -40,12 +40,21 @@ class TicketListQuery
             ->withQueryString();
 
         // The clock and due moment come from the server, so the screens never count days themselves.
-        $tickets->getCollection()->each(function (Ticket $ticket) {
-            $dueAt = $ticket->dueAtWithin((int) $ticket->priority_sla);
+        $user = $request->user();
+        $hold = app(TicketHold::class);
+        $measures = app(TicketMeasures::class);
+
+        $tickets->getCollection()->each(function (Ticket $ticket) use ($user, $hold, $measures) {
+            foreach ($measures->for($ticket, (string) $ticket->status, (int) $ticket->priority_sla) as $key => $value) {
+                $ticket->setAttribute($key, $value);
+            }
+
+            $ticket->setAttribute('hold', $ticket->status === 'Pending' ? $hold->block($ticket->latestActivity('On Hold Date')) : null);
+            $ticket->setAttribute('on_hold_days', $ticket->heldWorkingDays());
+            $ticket->setAttribute('can_hold', $hold->canHold($user, $ticket, (string) $ticket->status));
+            $ticket->setAttribute('can_resume', $hold->canResume($user, $ticket, (string) $ticket->status));
 
             $ticket->setAttribute('clock_started_at', $ticket->clockStartedAt()?->toIso8601String());
-            $ticket->setAttribute('due_at', $dueAt?->toIso8601String());
-            $ticket->setAttribute('is_overdue', Ticket::isPastDue((string) $ticket->status, $dueAt));
         });
 
         return [
@@ -86,6 +95,7 @@ class TicketListQuery
             'tickets.id as id',
             'tickets.department as department_id',
             'tickets.status_id',
+            'tickets.assigned_user',
             'tickets.priority_id',
             'tickets.ticket_number',
             'tickets.requester_email',
@@ -177,6 +187,7 @@ class TicketListQuery
                     });
                 });
             })
+            ->when($request->boolean('take_late'), fn (Builder $q) => $q->whereIn('tickets.id', $this->lateTakeIds($departmentId)))
             ->when($request->filled('date_from'), fn (Builder $q) => $q->where('req.created_at', '>=', Carbon::parse($request->input('date_from'))->startOfDay()))
             ->when($request->filled('date_to'), fn (Builder $q) => $q->where('req.created_at', '<=', Carbon::parse($request->input('date_to'))->endOfDay()));
 
@@ -191,6 +202,25 @@ class TicketListQuery
                 ->when($request->filled('status_id'), fn (Builder $q) => $q->where('tickets.status_id', $request->integer('status_id')))
                 ->when(! $request->filled('status_id') && $request->filled('status'), fn (Builder $q) => $q->where('status.label', $request->input('status')));
         }
+    }
+
+    /**
+     * The Open tickets of the department that are past their take target (the take_late filter).
+     *
+     * @return list<int>
+     */
+    private function lateTakeIds(int $departmentId): array
+    {
+        $measures = app(TicketMeasures::class);
+
+        return Ticket::query()
+            ->where('tickets.department', $departmentId)
+            ->whereHas('ticketStatus', fn ($q) => $q->where('label', 'Open'))
+            ->with(['ticketStatus', 'dateActivities.dateCategory'])
+            ->get()
+            ->filter(fn (Ticket $ticket) => $measures->take($ticket, 'Open')['is_take_late'] === true)
+            ->pluck('id')
+            ->all();
     }
 
     /**

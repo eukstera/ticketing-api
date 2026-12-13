@@ -34,6 +34,10 @@ class DateCategoryFactory extends Factory
 
     public const REASSIGNED = 'Reassigned Date';
 
+    public const ON_HOLD = 'On Hold Date';
+
+    public const RESUMED = 'Resumed Date';
+
     protected $model = DateCategory::class;
 
     /**

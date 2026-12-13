@@ -39,6 +39,17 @@ return [
 
     'mail_delivery' => env('TICKET_MAIL_DELIVERY', 'after_response'),
 
+    /*
+    | Take target: a new ticket should be taken within this many working hours of its request. Working
+    | hours run Monday to Friday between the opening and closing times below ("HH:MM", server time).
+    */
+
+    'take_target_working_hours' => (int) env('TICKET_TAKE_HOURS', 4),
+
+    'working_day_start' => env('TICKET_DAY_START', '08:00'),
+
+    'working_day_end' => env('TICKET_DAY_END', '17:00'),
+
     'mail_max_attempts' => 5,
 
     'mail_retry_minutes' => [5, 15, 30, 60],

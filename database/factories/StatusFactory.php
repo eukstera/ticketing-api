@@ -26,6 +26,8 @@ class StatusFactory extends Factory
 
     public const VOID = 'Void';
 
+    public const PENDING = 'Pending';
+
     protected $model = Status::class;
 
     /**

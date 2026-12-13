@@ -13,8 +13,8 @@ class ReferenceDataSeederTest extends TestCase
         $this->seed(ReferenceDataSeeder::class);
 
         $this->assertSame(3, DB::table('roles')->count());
-        $this->assertSame(8, DB::table('status')->count());
-        $this->assertSame(12, DB::table('date_categories')->count());
+        $this->assertSame(9, DB::table('status')->count());
+        $this->assertSame(14, DB::table('date_categories')->count());
         $this->assertSame(7, DB::table('priority')->count());
         $this->assertSame([3, 3, 7, 20], DB::table('priority')->where('department_id', 1)->orderBy('id')->pluck('sla_days')->map(fn ($days) => (int) $days)->all());
     }

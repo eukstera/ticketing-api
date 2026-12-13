@@ -49,6 +49,7 @@ class ReferenceDataSeeder extends Seeder
             ['id' => 6, 'label' => 'Pending Confirmation'],
             ['id' => 7, 'label' => 'Blank'],
             ['id' => 8, 'label' => 'Void'],
+            ['id' => 9, 'label' => 'Pending'],
         ], ['label']);
 
         $this->seedTable('priority', [
@@ -74,6 +75,8 @@ class ReferenceDataSeeder extends Seeder
             ['id' => 10, 'category' => 'Filled In Date'],
             ['id' => 11, 'category' => 'Void Date'],
             ['id' => 12, 'category' => 'Reassigned Date'],
+            ['id' => 13, 'category' => 'On Hold Date'],
+            ['id' => 14, 'category' => 'Resumed Date'],
         ], ['category']);
 
         $this->seedTable('type_of_concern', [

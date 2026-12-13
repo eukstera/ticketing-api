@@ -40,6 +40,7 @@ class ConsolidatedWorkbookBuilder
         'False Alarm' => '8B5CF6',
         'Pending Confirmation' => '14B8A6',
         'Void' => '374151',
+        'Pending' => 'F97316',
     ];
 
     private const PALETTE = ['3B82F6', '14B8A6', 'F59E0B', 'D946EF', '6366F1', 'EF4444', '22C55E', '9CA3AF'];
@@ -134,6 +135,8 @@ class ConsolidatedWorkbookBuilder
             ['Avg. satisfaction', $kpis['avg_satisfaction'], '0.0" / 5"'],
             ['Not fixed', $kpis['disputes'], '#,##0'],
             ['Voided', $kpis['voided'], '#,##0'],
+            ['Avg. take time', $kpis['avg_take_minutes'] !== null ? round($kpis['avg_take_minutes'] / 60, 1) : null, '0.0" h"'],
+            ['Avg. resolve time', $kpis['avg_resolve_minutes'] !== null ? round($kpis['avg_resolve_minutes'] / 60, 1) : null, '0.0" h"'],
         ];
 
         $tileTop = 13;
@@ -309,15 +312,15 @@ class ConsolidatedWorkbookBuilder
      */
     private function ticketsSheet(Worksheet $sheet, Collection $rows): void
     {
-        $headers = ['Ticket no.', 'Requested', 'Requesting department', 'Requester', 'Concern type', 'Priority', 'Status', 'Handled by', 'Completed', 'Resolution time (hours)', 'Resolution time', 'Within SLA', 'Satisfaction (1-5)', 'Client remarks', 'Reported as not fixed', 'Action taken', 'Void reason'];
-        $widths = [16, 17, 26, 22, 24, 26, 20, 22, 17, 14, 14, 11, 13, 50, 10, 50, 40];
+        $headers = ['Ticket no.', 'Requested', 'Requesting department', 'Requester', 'Concern type', 'Priority', 'Status', 'Handled by', 'Completed', 'Resolution time (hours)', 'Resolution time', 'Within SLA', 'Satisfaction (1-5)', 'Client remarks', 'Reported as not fixed', 'Action taken', 'Void reason', 'Take time (hours)', 'Resolve time (hours)'];
+        $widths = [16, 17, 26, 22, 24, 26, 20, 22, 17, 14, 14, 11, 13, 50, 10, 50, 40, 14, 14];
 
         foreach ($headers as $index => $header) {
             $column = $this->column($index + 1);
             $sheet->setCellValue("{$column}1", $header);
             $sheet->getColumnDimension($column)->setWidth($widths[$index]);
         }
-        $this->headerStyle($sheet, 'A1:Q1');
+        $this->headerStyle($sheet, 'A1:S1');
         $sheet->getRowDimension(1)->setRowHeight(32);
 
         $line = 2;
@@ -349,6 +352,12 @@ class ConsolidatedWorkbookBuilder
             }
             $sheet->setCellValue("P{$line}", $row['action_taken']);
             $sheet->setCellValue("Q{$line}", $row['void_reason']);
+            if ($row['take_minutes'] !== null) {
+                $sheet->setCellValue("R{$line}", round($row['take_minutes'] / 60, 2));
+            }
+            if ($row['resolve_minutes'] !== null) {
+                $sheet->setCellValue("S{$line}", round($row['resolve_minutes'] / 60, 2));
+            }
             $line++;
         }
 
@@ -356,10 +365,11 @@ class ConsolidatedWorkbookBuilder
         $sheet->getStyle("B2:B{$last}")->getNumberFormat()->setFormatCode('yyyy-mm-dd hh:mm');
         $sheet->getStyle("I2:I{$last}")->getNumberFormat()->setFormatCode('yyyy-mm-dd hh:mm');
         $sheet->getStyle("J2:J{$last}")->getNumberFormat()->setFormatCode('0.00');
+        $sheet->getStyle("R2:S{$last}")->getNumberFormat()->setFormatCode('0.00');
         $sheet->getStyle("M2:M{$last}")->getNumberFormat()->setFormatCode('0.00');
         $sheet->getStyle("N2:N{$last}")->getAlignment()->setWrapText(true);
         $sheet->getStyle("P2:Q{$last}")->getAlignment()->setWrapText(true);
-        $sheet->getStyle("A2:Q{$last}")->getAlignment()->setVertical(Alignment::VERTICAL_TOP);
+        $sheet->getStyle("A2:S{$last}")->getAlignment()->setVertical(Alignment::VERTICAL_TOP);
 
         if ($last >= 2) {
             $overdue = new Conditional;
@@ -375,11 +385,11 @@ class ConsolidatedWorkbookBuilder
             $void->getStyle()->getFont()->getColor()->setRGB('6B7280');
             $void->getStyle()->getFill()->setFillType(Fill::FILL_SOLID)->getEndColor()->setRGB('E5E7EB');
 
-            $sheet->getStyle("A2:Q{$last}")->setConditionalStyles([$overdue, $outside, $void]);
+            $sheet->getStyle("A2:S{$last}")->setConditionalStyles([$overdue, $outside, $void]);
         }
 
         $sheet->freezePane('B2');
-        $sheet->setAutoFilter("A1:Q{$last}");
+        $sheet->setAutoFilter("A1:S{$last}");
         $sheet->getPageSetup()->setOrientation(PageSetup::ORIENTATION_LANDSCAPE)->setFitToWidth(1)->setFitToHeight(0);
     }
 
@@ -390,15 +400,15 @@ class ConsolidatedWorkbookBuilder
      */
     private function staffSheet(Worksheet $sheet, array $staff): void
     {
-        $headers = ['Handler', 'Tickets handled', 'Completed', 'Within SLA', 'Avg. resolution (hours)', 'Overdue', 'False alarms', 'Avg. satisfaction (1-5)'];
-        $widths = [28, 16, 13, 13, 20, 11, 13, 20];
+        $headers = ['Handler', 'Tickets handled', 'Completed', 'Within SLA', 'Avg. resolution (hours)', 'Overdue', 'False alarms', 'Avg. satisfaction (1-5)', 'Avg. take time (hours)', 'Avg. resolve time (hours)'];
+        $widths = [28, 16, 13, 13, 20, 11, 13, 20, 20, 22];
 
         foreach ($headers as $index => $header) {
             $column = $this->column($index + 1);
             $sheet->setCellValue("{$column}1", $header);
             $sheet->getColumnDimension($column)->setWidth($widths[$index]);
         }
-        $this->headerStyle($sheet, 'A1:H1');
+        $this->headerStyle($sheet, 'A1:J1');
         $sheet->getRowDimension(1)->setRowHeight(32);
 
         $line = 2;
@@ -417,27 +427,33 @@ class ConsolidatedWorkbookBuilder
             if ($member['avg_satisfaction'] !== null) {
                 $sheet->setCellValue("H{$line}", $member['avg_satisfaction']);
             }
+            if ($member['avg_take_minutes'] !== null) {
+                $sheet->setCellValue("I{$line}", round($member['avg_take_minutes'] / 60, 2));
+            }
+            if ($member['avg_resolve_minutes'] !== null) {
+                $sheet->setCellValue("J{$line}", round($member['avg_resolve_minutes'] / 60, 2));
+            }
             $line++;
         }
 
         $last = $line - 1;
         $sheet->getStyle("D2:D{$line}")->getNumberFormat()->setFormatCode('0.0%');
         $sheet->getStyle("E2:E{$line}")->getNumberFormat()->setFormatCode('0.00');
-        $sheet->getStyle("H2:H{$line}")->getNumberFormat()->setFormatCode('0.00');
+        $sheet->getStyle("H2:J{$line}")->getNumberFormat()->setFormatCode('0.00');
 
         if ($last >= 2) {
             $sheet->setCellValue("A{$line}", 'Total');
             foreach (['B', 'C', 'F', 'G'] as $column) {
                 $sheet->setCellValue("{$column}{$line}", "=SUM({$column}2:{$column}{$last})");
             }
-            $sheet->getStyle("A{$line}:H{$line}")->applyFromArray([
+            $sheet->getStyle("A{$line}:J{$line}")->applyFromArray([
                 'font' => ['bold' => true],
                 'borders' => ['top' => ['borderStyle' => Border::BORDER_MEDIUM, 'color' => ['rgb' => self::HEADER_FILL]]],
             ]);
         }
 
         $sheet->freezePane('B2');
-        $sheet->setAutoFilter($last >= 2 ? "A1:H{$last}" : 'A1:H1');
+        $sheet->setAutoFilter($last >= 2 ? "A1:J{$last}" : 'A1:J1');
     }
 
     // ------------------------------------------------------------------ Areas
@@ -449,15 +465,15 @@ class ConsolidatedWorkbookBuilder
      */
     private function areasSheet(Worksheet $sheet, array $areas): void
     {
-        $headers = ['Requesting department', 'Tickets', 'Completed', 'Overdue', 'Avg. satisfaction (1-5)', 'Avg. resolution (hours)'];
-        $widths = [30, 12, 12, 11, 22, 22];
+        $headers = ['Requesting department', 'Tickets', 'Completed', 'Overdue', 'Avg. satisfaction (1-5)', 'Avg. resolution (hours)', 'Avg. take time (hours)', 'Avg. resolve time (hours)'];
+        $widths = [30, 12, 12, 11, 22, 22, 22, 22];
 
         foreach ($headers as $index => $header) {
             $column = $this->column($index + 1);
             $sheet->setCellValue("{$column}1", $header);
             $sheet->getColumnDimension($column)->setWidth($widths[$index]);
         }
-        $this->headerStyle($sheet, 'A1:F1');
+        $this->headerStyle($sheet, 'A1:H1');
         $sheet->getRowDimension(1)->setRowHeight(32);
 
         $line = 2;
@@ -472,14 +488,20 @@ class ConsolidatedWorkbookBuilder
             if ($area['avg_resolution_minutes'] !== null) {
                 $sheet->setCellValue("F{$line}", round($area['avg_resolution_minutes'] / 60, 2));
             }
+            if ($area['avg_take_minutes'] !== null) {
+                $sheet->setCellValue("G{$line}", round($area['avg_take_minutes'] / 60, 2));
+            }
+            if ($area['avg_resolve_minutes'] !== null) {
+                $sheet->setCellValue("H{$line}", round($area['avg_resolve_minutes'] / 60, 2));
+            }
             $line++;
         }
 
         $last = max($line - 1, 1);
         $sheet->getStyle("E2:E{$last}")->getNumberFormat()->setFormatCode('0.00');
-        $sheet->getStyle("F2:F{$last}")->getNumberFormat()->setFormatCode('0.00');
+        $sheet->getStyle("F2:H{$last}")->getNumberFormat()->setFormatCode('0.00');
         $sheet->freezePane('B2');
-        $sheet->setAutoFilter("A1:F{$last}");
+        $sheet->setAutoFilter("A1:H{$last}");
     }
 
     // ------------------------------------------------------------------ Satisfaction

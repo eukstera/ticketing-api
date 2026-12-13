@@ -261,7 +261,7 @@ class JobOrderTest extends ApiTestCase
             $this->assertSame('X', $changed[$box], $level);
             $this->assertSame(1, count(array_intersect_key($changed, array_flip(['M5', 'M6', 'M7', 'M10']))), $level);
             $this->assertArrayHasKey($dateCell, $changed, $level);
-            $this->assertSame($ticket->fresh()->dueAt()->format('M j, Y'), $changed[$dateCell]);
+            $this->assertSame($ticket->fresh()->expectedDueAt()->format('M j, Y'), $changed[$dateCell]);
         }
     }
 
