@@ -23,6 +23,7 @@ use App\Models\TicketIT;
 use App\Models\TypeOfConcern;
 use App\Services\CompletionConfirmationService;
 use App\Services\ConfirmationException;
+use App\Services\TicketChat;
 use App\Services\TicketListQuery;
 use App\Services\TicketNumberGenerator;
 use App\Traits\ApiResponseTrait;
@@ -518,6 +519,14 @@ class TicketingController extends Controller
             'false_alarm' => (int) ($statusCounts['False Alarm'] ?? 0),
             'pending_confirmation' => (int) ($statusCounts['Pending Confirmation'] ?? 0),
             'pending' => (int) ($statusCounts['Pending'] ?? 0),
+            'follow_ups' => (int) DB::table('ticket_messages')
+                ->join('tickets', 'tickets.id', 'ticket_messages.ticket_id')
+                ->whereNull('tickets.deleted_at')
+                ->where('tickets.department', $department)
+                ->whereNotIn('tickets.status_id', Status::whereIn('label', TicketChat::CLOSED_STATUSES)->pluck('id')->all())
+                ->where('ticket_messages.is_follow_up', true)
+                ->whereNull('ticket_messages.answered_at')
+                ->count(),
             'blank' => (int) ($statusCounts['Blank'] ?? 0),
             'void' => (int) ($statusCounts['Void'] ?? 0),
         ];

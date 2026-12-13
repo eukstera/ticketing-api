@@ -5,6 +5,7 @@ namespace App\Http\Resources;
 use App\Models\Ticket;
 use App\Models\TicketDateActivity;
 use App\Models\User;
+use App\Services\TicketChat;
 use App\Services\TicketHold;
 use App\Services\TicketMeasures;
 use Illuminate\Http\Request;
@@ -64,6 +65,8 @@ class TicketDetailResource extends JsonResource
             'assignee' => $this->assignedUser ? $this->person($this->assignedUser) : null,
             ...$measures,
             'on_hold_days' => $this->heldWorkingDays(),
+            'follow_up_pending' => app(TicketChat::class)->followUpPending($this->resource),
+            'messages_count' => $this->messages()->count(),
             'can_hold' => app(TicketHold::class)->canHold($request->user(), $this->resource, $this->ticketStatus->label),
             'can_resume' => app(TicketHold::class)->canResume($request->user(), $this->resource, $this->ticketStatus->label),
             'hold' => $this->hold(),

@@ -35,7 +35,8 @@ class TicketListQuery
 
         $tickets = $rows
             ->with(['dateActivities.dateCategory', 'dateActivities.user', 'requestedActivity', 'assignedActivity', 'completedActivity', 'falseAlarmActivity', 'reopenedActivity', 'voidActivity', 'devices'])
-            ->withCount('comments')
+            ->withCount(['comments', 'messages'])
+            ->withExists(['messages as follow_up_pending' => fn ($q) => $q->where('is_follow_up', true)->whereNull('answered_at')])
             ->paginate($request->integer('per_page', 10))
             ->withQueryString();
 
@@ -45,6 +46,8 @@ class TicketListQuery
         $measures = app(TicketMeasures::class);
 
         $tickets->getCollection()->each(function (Ticket $ticket) use ($user, $hold, $measures) {
+            $ticket->setAttribute('follow_up_pending', (bool) $ticket->follow_up_pending && app(TicketChat::class)->isOpen((string) $ticket->status));
+
             foreach ($measures->for($ticket, (string) $ticket->status, (int) $ticket->priority_sla) as $key => $value) {
                 $ticket->setAttribute($key, $value);
             }
@@ -187,6 +190,8 @@ class TicketListQuery
                     });
                 });
             })
+            ->when($request->boolean('follow_up'), fn (Builder $q) => $q->whereNotIn('tickets.status_id', Status::whereIn('label', TicketChat::CLOSED_STATUSES)->pluck('id')->all())->whereExists(fn ($s) => $s->selectRaw('1')->from('ticket_messages')
+                ->whereColumn('ticket_messages.ticket_id', 'tickets.id')->where('ticket_messages.is_follow_up', true)->whereNull('ticket_messages.answered_at')))
             ->when($request->boolean('take_late'), fn (Builder $q) => $q->whereIn('tickets.id', $this->lateTakeIds($departmentId)))
             ->when($request->filled('date_from'), fn (Builder $q) => $q->where('req.created_at', '>=', Carbon::parse($request->input('date_from'))->startOfDay()))
             ->when($request->filled('date_to'), fn (Builder $q) => $q->where('req.created_at', '<=', Carbon::parse($request->input('date_to'))->endOfDay()));

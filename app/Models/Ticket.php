@@ -161,6 +161,11 @@ class Ticket extends Model
         return $this->hasMany(Comment::class);
     }
 
+    public function messages(): HasMany
+    {
+        return $this->hasMany(TicketMessage::class);
+    }
+
     public function devices()
     {
         return $this->hasMany(Device::class, 'ticket_id');

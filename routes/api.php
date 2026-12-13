@@ -19,12 +19,14 @@ use App\Http\Controllers\ConsolidatedReportController;
 use App\Http\Controllers\DeletedTicketController;
 use App\Http\Controllers\FalseAlarmController;
 use App\Http\Controllers\FillBlankJobOrderController;
+use App\Http\Controllers\FollowUpFeedController;
 use App\Http\Controllers\HoldTicketController;
 use App\Http\Controllers\JobOrderController;
 use App\Http\Controllers\LookupController;
 use App\Http\Controllers\MyRingtoneController;
 use App\Http\Controllers\NewTicketController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\PublicChatController;
 use App\Http\Controllers\PublicConfirmationController;
 use App\Http\Controllers\ReassignTicketController;
 use App\Http\Controllers\ReopenController;
@@ -33,6 +35,7 @@ use App\Http\Controllers\ResumeTicketController;
 use App\Http\Controllers\RingtoneController;
 use App\Http\Controllers\TicketConfirmationController;
 use App\Http\Controllers\TicketingController;
+use App\Http\Controllers\TicketMessageController;
 use App\Http\Controllers\TicketRequesterEmailController;
 use App\Http\Controllers\TrackConfirmationController;
 use App\Http\Controllers\TrackTicketController;
@@ -56,6 +59,10 @@ Route::get('/getTicketRequests', [TicketingController::class, 'getTicketRequests
 
 // public ticket tracking by ticket number and requester name
 Route::post('/track', [TrackTicketController::class, 'show'])->middleware('throttle:track');
+
+// requester chat (ticket number + requester name, no account)
+Route::post('/track/messages', [PublicChatController::class, 'index'])->middleware('throttle:chat-list');
+Route::post('/track/messages/send', [PublicChatController::class, 'send'])->middleware('throttle:chat-send');
 
 // requester confirms or disputes a completed ticket, then answers the satisfaction survey
 Route::middleware('throttle:confirmation')->group(function () {
@@ -136,6 +143,13 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // new tickets after an id cursor for the alarm poll (must precede /tickets/{ticket})
     Route::get('/tickets/new', [NewTicketController::class, 'index']);
+
+    // follow-up alarm feed (must precede /tickets/{ticket})
+    Route::get('/tickets/follow-ups', [FollowUpFeedController::class, 'index']);
+
+    // requester chat, staff side
+    Route::get('/tickets/{ticket}/messages', [TicketMessageController::class, 'index']);
+    Route::post('/tickets/{ticket}/messages', [TicketMessageController::class, 'store']);
 
     // reject an untaken request as a false alarm
     Route::post('/tickets/{ticket}/false-alarm', FalseAlarmController::class);

@@ -50,6 +50,15 @@ return [
 
     'working_day_end' => env('TICKET_DAY_END', '17:00'),
 
+    /*
+    | Requester chat: a follow-up request may be repeated only after this many minutes while the earlier
+    | one is unanswered; a chat message is at most chat_message_max characters.
+    */
+
+    'follow_up_cooldown_minutes' => (int) env('TICKET_FOLLOWUP_MINUTES', 5),
+
+    'chat_message_max' => 1000,
+
     'mail_max_attempts' => 5,
 
     'mail_retry_minutes' => [5, 15, 30, 60],

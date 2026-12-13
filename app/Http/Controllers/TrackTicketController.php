@@ -6,6 +6,7 @@ use App\Http\Requests\TrackTicketRequest;
 use App\Models\Ticket;
 use App\Models\TicketConfirmation;
 use App\Models\TicketDateActivity;
+use App\Services\RequesterIdentity;
 use App\Traits\ApiResponseTrait;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Collection;
@@ -38,7 +39,7 @@ class TrackTicketController extends Controller
         $withName = $requestor !== null && trim($requestor) !== '';
 
         if ($ticket === null
-            || ($withName && $this->normalize((string) $requested?->requestor) !== $this->normalize($requestor))) {
+            || ($withName && ! app(RequesterIdentity::class)->matches($requested?->requestor, $requestor))) {
             return $this->error('Ticket not found.', 404);
         }
 
@@ -84,14 +85,6 @@ class TrackTicketController extends Controller
         }
 
         return $this->success('Ticket found', ['result' => ['ticket' => $payload]]);
-    }
-
-    /**
-     * Trimmed, single-spaced and lowercased, so "  juan   DELA cruz " matches "Juan Dela Cruz".
-     */
-    private function normalize(string $name): string
-    {
-        return mb_strtolower(trim((string) preg_replace('/\s+/u', ' ', $name)));
     }
 
     /**

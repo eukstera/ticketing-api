@@ -58,6 +58,14 @@ class AuthorizationServiceProvider extends ServiceProvider
 
         RateLimiter::for('track', fn (Request $request) => Limit::perMinute(10)->by((string) $request->ip()));
 
+        RateLimiter::for('chat-list', fn (Request $request) => Limit::perMinute(30)->by(
+            strtolower((string) $request->input('ticket_number')).'|'.$request->ip()
+        ));
+
+        RateLimiter::for('chat-send', fn (Request $request) => Limit::perMinute(10)->by(
+            strtolower((string) $request->input('ticket_number')).'|'.$request->ip()
+        ));
+
         RateLimiter::for('confirmation', fn (Request $request) => Limit::perMinute(20)->by((string) $request->ip()));
 
         RateLimiter::for('profile', fn (Request $request) => Limit::perMinute(10)->by(

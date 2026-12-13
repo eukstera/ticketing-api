@@ -22,7 +22,7 @@ class TicketPolicy
      *
      * @var list<string>
      */
-    private const ENCODER_BLOCKED = ['assign', 'take', 'markFalseAlarm', 'complete', 'reopen', 'closeOnBehalf', 'resendConfirmation', 'comment', 'fillBlank', 'voidBlank', 'hold', 'resume'];
+    private const ENCODER_BLOCKED = ['assign', 'take', 'markFalseAlarm', 'complete', 'reopen', 'closeOnBehalf', 'resendConfirmation', 'comment', 'fillBlank', 'voidBlank', 'hold', 'resume', 'replyMessage'];
 
     /**
      * Administrators pass every ticket ability except completing: only the
@@ -155,6 +155,17 @@ class TicketPolicy
         return $this->allowIf(
             $this->isAssignee($user, $ticket),
             'Only the member who took this ticket or a Section Head can resume it.'
+        );
+    }
+
+    /**
+     * Section Heads pass in before(); otherwise handling-department staff reply in the requester chat.
+     */
+    public function replyMessage(User $user, Ticket $ticket): Response
+    {
+        return $this->allowIf(
+            $this->isInHandlingDepartment($user, $ticket),
+            'Only members of the handling department can reply to the requester.'
         );
     }
 

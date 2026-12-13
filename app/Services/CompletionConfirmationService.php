@@ -335,7 +335,7 @@ class CompletionConfirmationService
      */
     public static function normalizeName(string $name): string
     {
-        return mb_strtolower(trim((string) preg_replace('/\s+/u', ' ', $name)));
+        return RequesterIdentity::normalize($name);
     }
 
     public function hash(string $token): string

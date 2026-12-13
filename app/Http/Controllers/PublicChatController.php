@@ -1,0 +1,105 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Http\Requests\PublicChatRequest;
+use App\Http\Requests\SendPublicMessageRequest;
+use App\Models\Ticket;
+use App\Models\TicketMessage;
+use App\Services\RequesterIdentity;
+use App\Services\TicketChat;
+use App\Traits\ApiResponseTrait;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * The requester's side of the ticket chat, reached with the ticket number and the name on the request
+ * (no account). index() lists the conversation and what the requester may do; send() adds a message or a
+ * follow-up request. The rules (closed chat, allowed statuses, cooldown) live in TicketChat.
+ */
+class PublicChatController extends Controller
+{
+    use ApiResponseTrait;
+
+    public function __construct(private RequesterIdentity $identity, private TicketChat $chat) {}
+
+    /**
+     * POST /api/track/messages.
+     */
+    public function index(PublicChatRequest $request): JsonResponse
+    {
+        $ticket = $this->identity->find($request->validated('ticket_number'), $request->validated('requestor'));
+
+        if ($ticket === null) {
+            return $this->error('Ticket not found.', 404);
+        }
+
+        $messages = TicketMessage::query()->where('ticket_id', $ticket->id)->orderBy('id')->get();
+
+        return $this->success('Messages retrieved', ['result' => ['messages' => $messages->map(fn (TicketMessage $m) => $this->chat->presentPublic($m))->all()] + $this->state($ticket)]);
+    }
+
+    /**
+     * POST /api/track/messages/send. 201 with the new message; 409 when the chat is closed, the status does not
+     * allow a follow-up, or the follow-up cooldown is running (a plain message is never blocked by it).
+     */
+    public function send(SendPublicMessageRequest $request): JsonResponse
+    {
+        $ticket = $this->identity->find($request->validated('ticket_number'), $request->validated('requestor'));
+
+        if ($ticket === null) {
+            return $this->error('Ticket not found.', 404);
+        }
+
+        $label = $ticket->ticketStatus->label;
+        $followUp = $request->boolean('follow_up');
+
+        if (! $this->chat->isOpen($label)) {
+            return $this->error('This conversation is closed.', 409);
+        }
+
+        if ($followUp && ! $this->chat->statusAllowsFollowUp($label)) {
+            return $this->error('A follow-up can only be requested on a ticket that is still being worked on.', 409);
+        }
+
+        $message = DB::transaction(function () use ($request, $ticket, $followUp) {
+            // Lock the ticket so two follow-ups at once cannot both slip past the cooldown.
+            Ticket::query()->whereKey($ticket->id)->lockForUpdate()->first();
+
+            if ($followUp && $this->chat->cooldownEndsAt($ticket) !== null) {
+                return null;
+            }
+
+            return TicketMessage::create([
+                'ticket_id' => $ticket->id,
+                'sender' => TicketMessage::REQUESTER,
+                'user_id' => null,
+                'sender_name' => mb_substr((string) $request->validated('requestor'), 0, 80),
+                'body' => $request->validated('body') ?? TicketChat::DEFAULT_FOLLOW_UP_BODY,
+                'is_follow_up' => $followUp,
+            ]);
+        });
+
+        if ($message === null) {
+            return $this->error('Please wait before asking again.', 409, null, ['result' => $this->state($ticket)]);
+        }
+
+        return $this->success('Message sent', ['result' => ['message' => $this->chat->presentPublic($message)] + array_diff_key($this->state($ticket), ['can_message' => 1])], 201);
+    }
+
+    /**
+     * What the requester may do now.
+     *
+     * @return array{can_message: bool, can_follow_up: bool, follow_up_available_at: ?string}
+     */
+    private function state(Ticket $ticket): array
+    {
+        $label = $ticket->ticketStatus->label;
+
+        return [
+            'can_message' => $this->chat->isOpen($label),
+            'can_follow_up' => $this->chat->canFollowUp($ticket, $label),
+            'follow_up_available_at' => $this->chat->cooldownEndsAt($ticket)?->toIso8601String(),
+        ];
+    }
+}
