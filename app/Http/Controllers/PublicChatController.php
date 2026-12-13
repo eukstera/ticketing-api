@@ -13,8 +13,8 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 
 /**
- * The requester's side of the ticket chat, reached with the ticket number and the name on the request
- * (no account). index() lists the conversation and what the requester may do; send() adds a message or a
+ * The requester's side of the ticket chat, reached with the ticket number alone (no account, no name check,
+ * by the user's decision; the rate limits and the follow-up cooldown are the safeguards). index() lists the conversation and what the requester may do; send() adds a message or a
  * follow-up request. The rules (closed chat, allowed statuses, cooldown) live in TicketChat.
  */
 class PublicChatController extends Controller
@@ -28,7 +28,7 @@ class PublicChatController extends Controller
      */
     public function index(PublicChatRequest $request): JsonResponse
     {
-        $ticket = $this->identity->find($request->validated('ticket_number'), $request->validated('requestor'));
+        $ticket = $this->identity->findByNumber($request->validated('ticket_number'));
 
         if ($ticket === null) {
             return $this->error('Ticket not found.', 404);
@@ -45,7 +45,7 @@ class PublicChatController extends Controller
      */
     public function send(SendPublicMessageRequest $request): JsonResponse
     {
-        $ticket = $this->identity->find($request->validated('ticket_number'), $request->validated('requestor'));
+        $ticket = $this->identity->findByNumber($request->validated('ticket_number'));
 
         if ($ticket === null) {
             return $this->error('Ticket not found.', 404);
@@ -74,7 +74,7 @@ class PublicChatController extends Controller
                 'ticket_id' => $ticket->id,
                 'sender' => TicketMessage::REQUESTER,
                 'user_id' => null,
-                'sender_name' => mb_substr((string) $request->validated('requestor'), 0, 80),
+                'sender_name' => mb_substr(trim((string) $request->validated('requestor')) !== '' ? trim((string) $request->validated('requestor')) : 'Requester', 0, 80),
                 'body' => $request->validated('body') ?? TicketChat::DEFAULT_FOLLOW_UP_BODY,
                 'is_follow_up' => $followUp,
             ]);

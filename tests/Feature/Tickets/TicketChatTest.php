@@ -55,17 +55,22 @@ class TicketChatTest extends ApiTestCase
 
     // ------------------------------------------------------------- public identity and list
 
-    public function test_identity_is_the_ticket_number_and_the_normalised_name(): void
+    public function test_the_ticket_number_alone_identifies_the_ticket_and_the_name_is_only_a_display_name(): void
     {
         $ticket = $this->ticket();
 
-        $this->postJson('/api/track/messages', ['ticket_number' => $ticket->ticket_number, 'requestor' => '  juan   DELA cruz '])->assertOk();
-        $this->postJson('/api/track/messages', ['ticket_number' => $ticket->ticket_number, 'requestor' => 'Someone Else'])->assertNotFound()->assertJsonPath('message', 'Ticket not found.');
-        $this->postJson('/api/track/messages', ['ticket_number' => '99-999-2099', 'requestor' => 'Juan Dela Cruz'])->assertNotFound();
-        $this->postJson('/api/track/messages', ['ticket_number' => $ticket->ticket_number])->assertUnprocessable();
+        $this->postJson('/api/track/messages', ['ticket_number' => $ticket->ticket_number])->assertOk();
+        $this->postJson('/api/track/messages', ['ticket_number' => $ticket->ticket_number, 'requestor' => 'Someone Else'])->assertOk();
+        $this->postJson('/api/track/messages', ['ticket_number' => '99-999-2099'])->assertNotFound()->assertJsonPath('message', 'Ticket not found.');
+
+        $anonymous = $this->postJson('/api/track/messages/send', ['ticket_number' => $ticket->ticket_number, 'body' => 'Hello'])->assertCreated();
+        $this->assertSame('Requester', $anonymous->json('result.message.name'));
+
+        $named = $this->postJson('/api/track/messages/send', ['ticket_number' => $ticket->ticket_number, 'requestor' => '  Maria  ', 'body' => 'Hi'])->assertCreated();
+        $this->assertSame('Maria', $named->json('result.message.name'));
 
         $ticket->delete();
-        $this->postJson('/api/track/messages', $this->body($ticket))->assertNotFound();
+        $this->postJson('/api/track/messages', ['ticket_number' => $ticket->ticket_number])->assertNotFound();
     }
 
     public function test_the_list_is_oldest_first_with_the_state(): void

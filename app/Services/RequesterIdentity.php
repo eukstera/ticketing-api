@@ -25,6 +25,15 @@ class RequesterIdentity
     }
 
     /**
+     * The ticket a number identifies, or null (deleted tickets never match). The requester chat uses this alone,
+     * by the user's decision: no name is needed, so it relies on the rate limits and the follow-up cooldown.
+     */
+    public function findByNumber(string $ticketNumber): ?Ticket
+    {
+        return Ticket::query()->with('ticketStatus')->where('ticket_number', trim($ticketNumber))->first();
+    }
+
+    /**
      * The ticket the number and name identify, or null.
      */
     public function find(string $ticketNumber, string $requestor): ?Ticket

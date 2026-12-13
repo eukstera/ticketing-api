@@ -5,8 +5,8 @@ namespace App\Http\Requests;
 use Illuminate\Foundation\Http\FormRequest;
 
 /**
- * Validates reading the chat of a ticket without an account: the ticket number and the requester name
- * (both required) identify the ticket.
+ * Validates reading the chat of a ticket without an account: the ticket number identifies the ticket. The
+ * requester name is optional and ignored for identification.
  */
 class PublicChatRequest extends FormRequest
 {
@@ -22,7 +22,7 @@ class PublicChatRequest extends FormRequest
     {
         return [
             'ticket_number' => ['required', 'string', 'max:50'],
-            'requestor' => ['required', 'string', 'max:150'],
+            'requestor' => ['nullable', 'string', 'max:150'],
         ];
     }
 }
