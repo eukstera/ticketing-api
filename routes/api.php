@@ -9,6 +9,8 @@ use App\Http\Controllers\Admin\FormCodeController;
 use App\Http\Controllers\Admin\NatureOfWorkController;
 use App\Http\Controllers\Admin\PriorityController;
 use App\Http\Controllers\Admin\ReportSignatoryController as AdminReportSignatoryController;
+use App\Http\Controllers\Admin\RingtoneController as AdminRingtoneController;
+use App\Http\Controllers\Admin\RingtoneDefaultController;
 use App\Http\Controllers\Admin\RoleController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BlankJobOrderController;
@@ -17,14 +19,18 @@ use App\Http\Controllers\ConsolidatedReportController;
 use App\Http\Controllers\DeletedTicketController;
 use App\Http\Controllers\FalseAlarmController;
 use App\Http\Controllers\FillBlankJobOrderController;
+use App\Http\Controllers\HoldTicketController;
 use App\Http\Controllers\JobOrderController;
 use App\Http\Controllers\LookupController;
+use App\Http\Controllers\MyRingtoneController;
 use App\Http\Controllers\NewTicketController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\PublicConfirmationController;
 use App\Http\Controllers\ReassignTicketController;
 use App\Http\Controllers\ReopenController;
 use App\Http\Controllers\ReportSignatoryController;
+use App\Http\Controllers\ResumeTicketController;
+use App\Http\Controllers\RingtoneController;
 use App\Http\Controllers\TicketConfirmationController;
 use App\Http\Controllers\TicketingController;
 use App\Http\Controllers\TicketRequesterEmailController;
@@ -83,7 +89,20 @@ Route::middleware('auth:sanctum')->group(function () {
         // change the assigned personnel of a taken ticket, finished ones included
         Route::patch('/tickets/{ticket}/assignee', ReassignTicketController::class)->where('ticket', '[0-9]+');
         Route::get('/admin/deleted-tickets', [DeletedTicketController::class, 'index']);
+
+        // new-ticket alarm sounds: department defaults and the uploaded sound library (DELETE deactivates)
+        Route::get('/admin/ringtone-default', [RingtoneDefaultController::class, 'show']);
+        Route::put('/admin/ringtone-default', [RingtoneDefaultController::class, 'update']);
+        Route::get('/admin/ringtones', [AdminRingtoneController::class, 'index']);
+        Route::post('/admin/ringtones', [AdminRingtoneController::class, 'store']);
+        Route::delete('/admin/ringtones/{id}', [AdminRingtoneController::class, 'destroy'])->where('id', '[0-9]+');
     });
+
+    // new-ticket alarm: the sounds a user can pick, the file of an uploaded one, and the user's own settings
+    Route::get('/ringtones', [RingtoneController::class, 'index']);
+    Route::get('/ringtones/{id}/file', [RingtoneController::class, 'file'])->where('id', '[0-9]+');
+    Route::get('/me/ringtone', [MyRingtoneController::class, 'show']);
+    Route::put('/me/ringtone', [MyRingtoneController::class, 'update']);
 
     Route::middleware('throttle:profile')->group(function () {
         Route::patch('/me', [ProfileController::class, 'update']);
@@ -135,6 +154,10 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // give a ticket the requester's email (or change it), optionally sending the confirmation link
     Route::patch('/tickets/{ticket}/requester-email', TicketRequesterEmailController::class);
+
+    // put a taken ticket on hold (Pending, waiting for parts) and resume it
+    Route::post('/tickets/{ticket}/hold', HoldTicketController::class);
+    Route::post('/tickets/{ticket}/resume', ResumeTicketController::class);
 
     // reopen a false-alarm ticket (Section Heads only)
     Route::post('/tickets/{ticket}/reopen', ReopenController::class);

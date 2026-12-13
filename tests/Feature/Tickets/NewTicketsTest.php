@@ -155,6 +155,7 @@ class NewTicketsTest extends ApiTestCase
         $this->assertSame('Pharmacy', $item['name_of_area']);
         $this->assertSame('Juan Dela Cruz', $item['requester']);
         $this->assertSame($ticket->priority->level, $item['priority']);
+        $this->assertSame($ticket->priority_id, $item['priority_id']);
         $this->assertSame(120, mb_strlen($item['subject']));
         $this->assertNotEmpty($item['created_at']);
     }
