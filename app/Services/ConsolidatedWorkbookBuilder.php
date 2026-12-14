@@ -312,15 +312,15 @@ class ConsolidatedWorkbookBuilder
      */
     private function ticketsSheet(Worksheet $sheet, Collection $rows): void
     {
-        $headers = ['Ticket no.', 'Requested', 'Requesting department', 'Requester', 'Concern type', 'Priority', 'Status', 'Handled by', 'Completed', 'Resolution time (hours)', 'Resolution time', 'Within SLA', 'Satisfaction (1-5)', 'Client remarks', 'Reported as not fixed', 'Action taken', 'Void reason', 'Take time (hours)', 'Resolve time (hours)'];
-        $widths = [16, 17, 26, 22, 24, 26, 20, 22, 17, 14, 14, 11, 13, 50, 10, 50, 40, 14, 14];
+        $headers = ['Ticket no.', 'Requested', 'Requesting department', 'Requester', 'Concern type', 'Priority', 'Status', 'Handled by', 'Completed', 'Resolution time (hours)', 'Resolution time', 'Within SLA', 'Satisfaction (1-5)', 'Client remarks', 'Reported as not fixed', 'Action taken', 'Void reason', 'Take time (hours)', 'Resolve time (hours)', 'Helpers'];
+        $widths = [16, 17, 26, 22, 24, 26, 20, 22, 17, 14, 14, 11, 13, 50, 10, 50, 40, 14, 14, 30];
 
         foreach ($headers as $index => $header) {
             $column = $this->column($index + 1);
             $sheet->setCellValue("{$column}1", $header);
             $sheet->getColumnDimension($column)->setWidth($widths[$index]);
         }
-        $this->headerStyle($sheet, 'A1:S1');
+        $this->headerStyle($sheet, 'A1:T1');
         $sheet->getRowDimension(1)->setRowHeight(32);
 
         $line = 2;
@@ -358,6 +358,9 @@ class ConsolidatedWorkbookBuilder
             if ($row['resolve_minutes'] !== null) {
                 $sheet->setCellValue("S{$line}", round($row['resolve_minutes'] / 60, 2));
             }
+            // The buddies of the ticket; the lead stays in "Handled by".
+            $helpers = collect($row['handlers'])->where('role', 'buddy')->pluck('name')->implode(', ');
+            $sheet->setCellValue("T{$line}", $helpers === '' ? null : $helpers);
             $line++;
         }
 
@@ -369,7 +372,8 @@ class ConsolidatedWorkbookBuilder
         $sheet->getStyle("M2:M{$last}")->getNumberFormat()->setFormatCode('0.00');
         $sheet->getStyle("N2:N{$last}")->getAlignment()->setWrapText(true);
         $sheet->getStyle("P2:Q{$last}")->getAlignment()->setWrapText(true);
-        $sheet->getStyle("A2:S{$last}")->getAlignment()->setVertical(Alignment::VERTICAL_TOP);
+        $sheet->getStyle("T2:T{$last}")->getAlignment()->setWrapText(true);
+        $sheet->getStyle("A2:T{$last}")->getAlignment()->setVertical(Alignment::VERTICAL_TOP);
 
         if ($last >= 2) {
             $overdue = new Conditional;
@@ -385,11 +389,11 @@ class ConsolidatedWorkbookBuilder
             $void->getStyle()->getFont()->getColor()->setRGB('6B7280');
             $void->getStyle()->getFill()->setFillType(Fill::FILL_SOLID)->getEndColor()->setRGB('E5E7EB');
 
-            $sheet->getStyle("A2:S{$last}")->setConditionalStyles([$overdue, $outside, $void]);
+            $sheet->getStyle("A2:T{$last}")->setConditionalStyles([$overdue, $outside, $void]);
         }
 
         $sheet->freezePane('B2');
-        $sheet->setAutoFilter("A1:S{$last}");
+        $sheet->setAutoFilter("A1:T{$last}");
         $sheet->getPageSetup()->setOrientation(PageSetup::ORIENTATION_LANDSCAPE)->setFitToWidth(1)->setFitToHeight(0);
     }
 
@@ -442,7 +446,7 @@ class ConsolidatedWorkbookBuilder
         $sheet->getStyle("H2:J{$line}")->getNumberFormat()->setFormatCode('0.00');
 
         if ($last >= 2) {
-            $sheet->setCellValue("A{$line}", 'Total');
+            $sheet->setCellValue("A{$line}", 'Total credits (a ticket counts for each handler)');
             foreach (['B', 'C', 'F', 'G'] as $column) {
                 $sheet->setCellValue("{$column}{$line}", "=SUM({$column}2:{$column}{$last})");
             }

@@ -217,7 +217,7 @@ class ConsolidatedAreaStatsTest extends ApiTestCase
         $this->assertSame('Reported as not fixed', $tickets->getCell('O1')->getValue());
         $this->assertSame('Action taken', $tickets->getCell('P1')->getValue());
         $this->assertSame('Void reason', $tickets->getCell('Q1')->getValue());
-        $this->assertSame('A1:S7', $tickets->getAutoFilter()->getRange());
+        $this->assertSame('A1:T7', $tickets->getAutoFilter()->getRange());
         $remarks = array_filter(array_map(fn (int $row) => $tickets->getCell("N{$row}")->getValue(), range(2, 7)));
         $this->assertSame(['Very fast service'], array_values($remarks));
 

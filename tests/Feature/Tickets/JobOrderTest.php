@@ -5,6 +5,7 @@ namespace Tests\Feature\Tickets;
 use App\Models\FormCode;
 use App\Models\Ticket;
 use App\Models\TicketDateActivity;
+use App\Models\TicketHandler;
 use App\Models\TicketIT;
 use App\Models\TypeOfConcern;
 use App\Models\User;
@@ -241,6 +242,90 @@ class JobOrderTest extends ApiTestCase
         $this->assertSame('Oct 21, 2026 9:15 AM', $changed['C35']);
         $this->assertSame('Leo Reyes', $changed['J35']);
         $this->assertSame($taker->designation->designation, $changed['J38']);
+    }
+
+    private function handlerTicket(int $buddies, string $lastNameSuffix = ''): Ticket
+    {
+        $lead = $this->itUser();
+        $lead->update(['first_name' => 'Leo', 'last_name' => 'Reyes'.$lastNameSuffix]);
+        $ticket = TicketFactory::new()->forDepartment($this->itDepartment())->assigned($lead)->create();
+
+        foreach (array_slice([['Ana', 'Cruz'], ['Ben', 'Lim']], 0, $buddies) as [$first, $last]) {
+            $buddy = User::factory()->inDepartment($this->itDepartment())->create(['first_name' => $first, 'last_name' => $last.$lastNameSuffix]);
+            TicketHandler::create(['ticket_id' => $ticket->id, 'user_id' => $buddy->id, 'added_via' => 'assigned']);
+        }
+
+        return $ticket->fresh();
+    }
+
+    public function test_performed_by_lists_the_lead_and_every_buddy_in_the_order_they_joined(): void
+    {
+        $this->actingAsUser($this->itUser());
+
+        foreach ([[0, 'Leo Reyes'], [1, 'Leo Reyes, Ana Cruz'], [2, 'Leo Reyes, Ana Cruz, Ben Lim']] as [$buddies, $expected]) {
+            $ticket = $this->handlerTicket($buddies);
+
+            $this->assertSame($expected, JobOrderData::fromTicket($ticket)->performerName);
+            $changed = $this->changed($this->filePath($this->download($ticket)), self::SHEET_1);
+
+            $this->assertSame($expected, $changed['J35']);
+            $this->assertSame($ticket->assignedUser->designation->designation, $changed['J38']);
+        }
+    }
+
+    public function test_a_ticket_without_handlers_and_a_blank_job_order_have_no_performed_by(): void
+    {
+        $this->actingAsUser($this->itUser());
+        $ticket = $this->itTicket();
+
+        $this->assertNull(JobOrderData::fromTicket($ticket)->performerName);
+        $this->assertArrayNotHasKey('J35', $this->changed($this->filePath($this->download($ticket)), self::SHEET_1));
+        $this->assertSame([], JobOrderData::blank($ticket)->detailLines);
+        $this->assertNull(JobOrderData::blank($ticket)->performerName);
+    }
+
+    public function test_the_excel_performed_by_cell_shrinks_to_fit_a_merged_signature_line(): void
+    {
+        $this->actingAsUser($this->itUser());
+        $path = $this->filePath($this->download($this->handlerTicket(2)));
+
+        $zip = new ZipArchive;
+        $this->assertTrue($zip->open($path) === true);
+        $sheet = (string) $zip->getFromName(self::SHEET_1);
+        $styles = new DOMDocument;
+        $styles->loadXML((string) $zip->getFromName('xl/styles.xml'));
+        $zip->close();
+
+        $this->assertStringContainsString('<mergeCell ref="J35:N35"/>', $sheet);
+        $this->assertSame(1, preg_match('/<c r="J35" s="(\d+)"/', $sheet, $match));
+
+        $xf = $styles->getElementsByTagNameNS(self::NS, 'cellXfs')->item(0)->getElementsByTagNameNS(self::NS, 'xf')->item((int) $match[1]);
+        $this->assertSame('1', $xf->getElementsByTagNameNS(self::NS, 'alignment')->item(0)->getAttribute('shrinkToFit'));
+
+        $merges = (int) preg_match('/<mergeCells count="(\d+)"/', $sheet, $count);
+        $this->assertSame(1, $merges);
+        $this->assertSame((int) $count[1], substr_count($sheet, '<mergeCell '));
+    }
+
+    public function test_the_pdf_performed_by_text_shrinks_for_long_lines_and_not_for_a_single_name(): void
+    {
+        $this->actingAsUser($this->itUser());
+        $size = function (Ticket $ticket): float {
+            $this->assertSame(1, preg_match('/font-size:([\d.]+)pt;[^"]*">([^<]*Reyes[^<]*)</', $this->replicaHtml($ticket), $match));
+
+            return (float) $match[1];
+        };
+
+        $single = $size($this->handlerTicket(0));
+        $short = $size($this->handlerTicket(2));
+        $long = $size($this->handlerTicket(2, '-Villanueva'));
+
+        $this->assertSame(7.2, $single);
+        $this->assertSame(7.2, $short);
+        $this->assertLessThan($single, $long);
+        $this->assertGreaterThanOrEqual(4.1, $long);
+        $this->assertStringContainsString('Leo Reyes, Ana Cruz, Ben Lim', $this->replicaHtml($this->handlerTicket(2)));
+        $this->pdf($this->handlerTicket(2, '-Villanueva'))->assertOk();
     }
 
     public function test_each_priority_ticks_its_box_and_the_expected_date_line(): void

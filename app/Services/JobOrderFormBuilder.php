@@ -186,6 +186,25 @@ class JobOrderFormBuilder
             return $xfs->getElementsByTagNameNS(self::NS, 'xf')->length - 1;
         };
 
+        // The "performed by" line lists every handler, so its text shrinks to fit the merged cell.
+        $addShrunk = function (int $baseId) use ($doc, $xfs): int {
+            $xf = $xfs->getElementsByTagNameNS(self::NS, 'xf')->item($baseId)->cloneNode(true);
+            $alignment = $xf->getElementsByTagNameNS(self::NS, 'alignment')->item(0);
+
+            if ($alignment === null) {
+                $alignment = $doc->createElementNS(self::NS, 'alignment');
+                $xf->appendChild($alignment);
+            }
+
+            $alignment->setAttribute('horizontal', 'left');
+            $alignment->setAttribute('shrinkToFit', '1');
+            $xf->setAttribute('applyAlignment', '1');
+            $xfs->appendChild($xf);
+            $xfs->setAttribute('count', (string) $xfs->getElementsByTagNameNS(self::NS, 'xf')->length);
+
+            return $xfs->getElementsByTagNameNS(self::NS, 'xf')->length - 1;
+        };
+
         $codeFont = $doc->createElementNS(self::NS, 'font');
         foreach ([['sz', 'val', '9'], ['name', 'val', 'Arial'], ['family', 'val', '2']] as [$tag, $attribute, $value]) {
             $part = $doc->createElementNS(self::NS, $tag);
@@ -231,6 +250,7 @@ class JobOrderFormBuilder
             'name_line' => $addXf(73, $addFont(10), null),
             'detail_first' => $addXf(76, null, 'left'),
             'detail_next' => $addXf(77, null, 'left'),
+            'performer_line' => $addShrunk(19),
         ];
 
         return [$doc->saveXML(), $ids];
@@ -247,6 +267,14 @@ class JobOrderFormBuilder
 
         foreach ($doc->getElementsByTagNameNS(self::NS, 'c') as $cell) {
             $index[$cell->getAttribute('r')] = $cell;
+        }
+
+        if (isset($cells['J35'])) {
+            $merges = $doc->getElementsByTagNameNS(self::NS, 'mergeCells')->item(0);
+            $merge = $doc->createElementNS(self::NS, 'mergeCell');
+            $merge->setAttribute('ref', 'J35:N35');
+            $merges->appendChild($merge);
+            $merges->setAttribute('count', (string) $merges->getElementsByTagNameNS(self::NS, 'mergeCell')->length);
         }
 
         foreach ($cells as $ref => [$text, $style]) {
@@ -396,7 +424,7 @@ class JobOrderFormBuilder
         }
 
         $put('C35', $data->start);
-        $put('J35', $data->performerName);
+        $put('J35', $data->performerName, $styleIds['performer_line']);
         $put('J38', $data->performerDesignation);
 
         return $cells;

@@ -270,7 +270,7 @@ class ReassignTicketTest extends ApiTestCase
 
     // ------------------------------------------------------------- finished tickets
 
-    public function test_the_credit_of_a_pending_confirmation_ticket_moves_and_nothing_else_changes(): void
+    public function test_the_new_lead_is_credited_for_a_pending_confirmation_ticket_and_the_old_lead_keeps_credit_as_a_buddy(): void
     {
         $old = $this->staff('Old', 'Tech');
         $new = $this->staff('New', 'Person');
@@ -294,14 +294,15 @@ class ReassignTicketTest extends ApiTestCase
         $this->assertSame($new->id, (int) $confirmation->fresh()->completed_by);
         $this->assertSame('pending', $confirmation->fresh()->state);
         $this->assertEquals($confirmation->expires_at, $confirmation->fresh()->expires_at);
-        $this->assertSame([], $this->accomplishmentNumbers($old));
+        // The replaced lead stays on the ticket as a buddy, and a buddy is credited like the lead.
+        $this->assertSame([$ticket->ticket_number], $this->accomplishmentNumbers($old));
         $this->assertSame([$ticket->ticket_number], $this->accomplishmentNumbers($new));
 
         // The emailed link still works.
         $this->getJson("/api/confirm/{$token}")->assertOk()->assertJsonPath('result.confirmation.state', 'pending');
     }
 
-    public function test_the_credit_of_a_completed_ticket_moves_in_every_report(): void
+    public function test_the_new_lead_is_credited_for_a_completed_ticket_in_every_report_and_the_old_lead_stays_credited_as_a_buddy(): void
     {
         $old = $this->staff('Old', 'Tech');
         $new = $this->staff('New', 'Person');
@@ -318,14 +319,14 @@ class ReassignTicketTest extends ApiTestCase
         $this->reassign($ticket, ['user_id' => $new->id])->assertOk()->assertJsonPath('result.ticket.status.label', 'Completed');
 
         $after = $this->consolidatedByStaff();
-        $this->assertArrayNotHasKey('Old Tech', $after);
+        $this->assertSame(1, $after['Old Tech']['completed']);
         $this->assertSame(1, $after['New Person']['completed']);
-        $this->assertSame([], $this->accomplishmentNumbers($old));
+        $this->assertSame([$ticket->ticket_number], $this->accomplishmentNumbers($old));
         $this->assertSame([$ticket->ticket_number], $this->accomplishmentNumbers($new));
 
         $performers = array_column($this->getJson('/api/dashboard')->assertOk()->json('result.top_performers'), 'name');
         $this->assertContains('New Person', $performers);
-        $this->assertNotContains('Old Tech', $performers);
+        $this->assertContains('Old Tech', $performers);
     }
 
     public function test_an_earlier_completion_cycle_is_left_alone(): void

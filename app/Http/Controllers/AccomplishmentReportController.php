@@ -20,8 +20,9 @@ use Throwable;
 /**
  * GET /api/reports/accomplishment. Builds the Accomplishment Report as a Word (.docx) file: one
  * section per day in the range, one numbered line per completed job order (action taken = the
- * completion notes), then the signatory page. Section Heads may export another user's report; everyone
- * else only their own.
+ * completion notes), then the signatory page. A report lists the tickets the person completed and the
+ * tickets they are a buddy of (a buddy is credited like the lead). Section Heads may export another
+ * user's report; everyone else only their own.
  */
 class AccomplishmentReportController extends Controller
 {
@@ -266,7 +267,10 @@ class AccomplishmentReportController extends Controller
         $completions = TicketConfirmation::query()
             ->with('ticket')
             ->whereIn('id', fn ($query) => $query->selectRaw('MAX(id)')->from('ticket_confirmations')->groupBy('ticket_id'))
-            ->where('completed_by', $userId)
+            // The person who completed the ticket, or a buddy of it: each ticket appears once, from its latest completion.
+            ->where(fn ($query) => $query
+                ->where('completed_by', $userId)
+                ->orWhereHas('ticket', fn ($ticket) => $ticket->whereHas('handlers', fn ($buddy) => $buddy->where('user_id', $userId))))
             ->where('state', '!=', TicketConfirmation::DISPUTED)
             ->whereBetween('completed_at', [$dateFrom, $dateTo])
             ->get();

@@ -23,7 +23,9 @@ use Illuminate\Support\Collection;
  * from when the SLA clock started (request, or the latest reopen) to the
  * completion. Take time runs from that clock start to the take, resolve time from the take to the
  * completion minus the time on hold; "within SLA" means completed before the resolve due date, as
- * tickets:promote-overdue counts it.
+ * tickets:promote-overdue counts it. Every handler is credited: a row lists the lead and the buddies in
+ * "handlers", by_staff counts the ticket once for each of them, and the staff filter matches the lead or a
+ * buddy, while the totals still count the ticket once.
  */
 class ConsolidatedReport
 {
@@ -62,10 +64,12 @@ class ConsolidatedReport
             ->when($hasDetailFilters, fn (Builder $q) => $q->whereNotIn('status_id', $voidIds))
             ->when($filters['status_id'] ?? [], fn (Builder $q, array $ids) => $q->whereIn('status_id', $ids))
             ->when($filters['priority_id'] ?? [], fn (Builder $q, array $ids) => $q->whereIn('priority_id', $ids))
-            ->when($filters['staff_id'] ?? [], fn (Builder $q, array $ids) => $q->whereIn('assigned_user', $ids))
+            ->when($filters['staff_id'] ?? [], fn (Builder $q, array $ids) => $q->where(fn (Builder $handled) => $handled
+                ->whereIn('assigned_user', $ids)
+                ->orWhereHas('handlers', fn (Builder $buddy) => $buddy->whereIn('user_id', $ids))))
             ->when($filters['concern_type_id'] ?? [], fn (Builder $q, array $ids) => $q->whereHas($detailsRelation, fn (Builder $d) => $d->whereIn($concernColumn, $ids)))
             ->when($filters['requesting_area'] ?? [], fn (Builder $q, array $areas) => $q->whereHas($detailsRelation, fn (Builder $d) => $d->whereIn('name_of_area', $areas)))
-            ->with(['ticketStatus', 'priority', 'assignedUser', $detailsRelation, 'dateActivities.dateCategory', 'confirmations.survey'])
+            ->with(['ticketStatus', 'priority', 'assignedUser', 'handlers.user', $detailsRelation, 'dateActivities.dateCategory', 'confirmations.survey'])
             ->limit(self::MAX_ROWS + 1)
             ->get();
 
@@ -123,6 +127,8 @@ class ConsolidatedReport
             $concern = $details->other_nature_of_work;
         }
 
+        $handlers = $this->handlers($ticket);
+
         return [
             'id' => $ticket->id,
             'ticket_number' => $ticket->ticket_number,
@@ -138,6 +144,7 @@ class ConsolidatedReport
             'status' => $status,
             'staff_id' => $ticket->assigned_user !== null ? (int) $ticket->assigned_user : null,
             'handled_by' => $ticket->assignedUser ? trim($ticket->assignedUser->first_name.' '.$ticket->assignedUser->last_name) : null,
+            'handlers' => $handlers,
             'completed_at' => $completedAt,
             'resolution_minutes' => $minutes,
             'take_minutes' => $measures->take($ticket, $status)['take_minutes'],
@@ -158,6 +165,37 @@ class ConsolidatedReport
                 ->all(),
             'action_taken' => $standing?->completion_notes,
         ];
+    }
+
+    /**
+     * The people credited with the ticket: the lead first, then the buddies in the order they joined. A
+     * person appears once.
+     *
+     * @return list<array{id: int, name: string, role: string}>
+     */
+    private function handlers(Ticket $ticket): array
+    {
+        $handlers = [];
+
+        if ($ticket->assigned_user !== null && $ticket->assignedUser !== null) {
+            $handlers[(int) $ticket->assigned_user] = [
+                'id' => (int) $ticket->assigned_user,
+                'name' => trim($ticket->assignedUser->first_name.' '.$ticket->assignedUser->last_name),
+                'role' => 'lead',
+            ];
+        }
+
+        foreach ($ticket->handlers->sortBy('id') as $handler) {
+            if ($handler->user !== null && ! isset($handlers[(int) $handler->user_id])) {
+                $handlers[(int) $handler->user_id] = [
+                    'id' => (int) $handler->user_id,
+                    'name' => trim($handler->user->first_name.' '.$handler->user->last_name),
+                    'role' => 'buddy',
+                ];
+            }
+        }
+
+        return array_values($handlers);
     }
 
     /**
@@ -219,7 +257,7 @@ class ConsolidatedReport
                 'by_concern_type' => $this->countBy($rows, 'concern_type'),
                 'monthly' => $this->trend($rows, 'month'),
                 'trend' => $this->trend($rows, $this->granularity($filters)),
-                'by_staff' => $this->byStaff($rows, $percent, $average),
+                'by_staff' => $this->byStaff($rows, $filters['staff_id'] ?? [], $percent, $average),
             ],
             'satisfaction' => $this->satisfaction($rows, $surveyed, $completed, $average),
             'area_stats' => $this->areaStats($allRows, $departmentId, $filters, $average),
@@ -361,19 +399,37 @@ class ConsolidatedReport
     }
 
     /**
+     * A ticket counts once for the lead and once for each buddy. With a staff filter, only the chosen
+     * people are listed.
+     *
      * @param  Collection<int, array<string, mixed>>  $rows
+     * @param  list<int>  $onlyStaff
      * @return list<array<string, mixed>> busiest handler first
      */
-    private function byStaff(Collection $rows, callable $percent, callable $average): array
+    private function byStaff(Collection $rows, array $onlyStaff, callable $percent, callable $average): array
     {
-        return $rows->whereNotNull('staff_id')->groupBy('staff_id')
-            ->map(function (Collection $group) use ($percent, $average) {
+        $credited = [];
+
+        foreach ($rows as $row) {
+            foreach ($row['handlers'] as $handler) {
+                if ($onlyStaff !== [] && ! in_array($handler['id'], $onlyStaff, true)) {
+                    continue;
+                }
+
+                $credited[$handler['id']]['name'] = $handler['name'];
+                $credited[$handler['id']]['rows'][] = $row;
+            }
+        }
+
+        return collect($credited)
+            ->map(function (array $person, int $staffId) use ($percent, $average) {
+                $group = collect($person['rows']);
                 $rated = $group->whereNotNull('within_sla');
                 $minutes = $group->whereNotNull('completed_at')->pluck('resolution_minutes')->filter(fn ($m) => $m !== null);
 
                 return [
-                    'staff_id' => $group->first()['staff_id'],
-                    'name' => $group->first()['handled_by'],
+                    'staff_id' => $staffId,
+                    'name' => $person['name'],
                     'handled' => $group->count(),
                     'completed' => $group->whereNotNull('completed_at')->count(),
                     'within_sla_percent' => $percent($rated->where('within_sla', true)->count(), $rated->count()),
@@ -473,6 +529,7 @@ class ConsolidatedReport
             'priority' => $row['is_void'] ? null : $row['priority'],
             'status' => $row['status'],
             'handled_by' => $row['handled_by'],
+            'handlers' => $row['handlers'],
             'completed_at' => $row['completed_at']?->toIso8601String(),
             'resolution_minutes' => $row['resolution_minutes'],
             'take_minutes' => $row['take_minutes'],

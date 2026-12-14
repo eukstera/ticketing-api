@@ -140,7 +140,7 @@ class ConsolidatedMeasuresTest extends ApiTestCase
         $this->assertSame('Void reason', $tickets->getCell('Q1')->getValue());
         $this->assertSame('Take time (hours)', $tickets->getCell('R1')->getValue());
         $this->assertSame('Resolve time (hours)', $tickets->getCell('S1')->getValue());
-        $this->assertSame('A1:S3', $tickets->getAutoFilter()->getRange());
+        $this->assertSame('A1:T3', $tickets->getAutoFilter()->getRange());
         $takes = [(float) $tickets->getCell('R2')->getValue(), (float) $tickets->getCell('R3')->getValue()];
         sort($takes);
         $this->assertEquals([2.0, 48.0], $takes);

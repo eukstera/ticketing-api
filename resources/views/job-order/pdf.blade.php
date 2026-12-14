@@ -169,7 +169,9 @@
     {!! $text(198, 1219, $esc($d->start), 7.2) !!}
     {!! $line(194, 494, 1231) !!}
     {!! $label(756, 1175, 'PERFORMED BY:') !!}
-    {!! $text(663, 1219, $esc($d->performerName), 7.2) !!}
+    {{-- the performers line lists the lead and every buddy, so its text shrinks to fit the signature line (308 px wide) --}}
+    @php $performerSize = round(max(4.1, min(7.2, (308 * $k) / (0.62 * max(mb_strlen((string) $d->performerName), 1)))), 2); @endphp
+    {!! $text(663, 1219, $esc($d->performerName), $performerSize) !!}
     {!! $line(660, 968, 1232) !!}
     {!! $label(814, 1245, 'SIGNATURE OVER PRINTED NAME', 5.4, 'c', 400) !!}
     {!! $label(198, 1271, 'FINISHED  (Date & Time:)') !!}

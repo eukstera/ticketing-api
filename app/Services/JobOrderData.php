@@ -17,6 +17,9 @@ final class JobOrderData
 
     public const DETAIL_LINES = 3;
 
+    /** Characters of the "performed by" line (the lead and the buddies); the Excel cell and the PDF shrink the text to fit. */
+    public const PERFORMER_LENGTH = 60;
+
     public const PRIORITIES = ['ihomis', 'urgent', 'important', 'long_term'];
 
     /** @var array<string, string> concern type (lowercase) => category key */
@@ -58,6 +61,7 @@ final class JobOrderData
             'itDetails.concernType',
             'devices',
             'assignedUser.designation',
+            'handlers.user',
             'dateActivities.dateCategory',
             'dateActivities.user.designation',
         ]);
@@ -91,9 +95,30 @@ final class JobOrderData
             category: $category,
             othersLabel: $category === 'others' ? self::limit($label, 12) : null,
             start: ($assigned?->updated_at ?? $assigned?->created_at)?->format('M j, Y g:i A'),
-            performerName: self::limit($taker === null ? null : trim("{$taker->first_name} {$taker->last_name}"), 30),
+            performerName: self::limit(self::performers($ticket), self::PERFORMER_LENGTH),
             performerDesignation: self::limit($taker?->designation?->designation, 30),
         );
+    }
+
+    /**
+     * Everyone credited with the job: the lead first, then the buddies in the order they joined.
+     */
+    private static function performers(Ticket $ticket): ?string
+    {
+        $lead = $ticket->assignedUser;
+
+        if ($lead === null) {
+            return null;
+        }
+
+        $names = collect([$lead])
+            ->merge($ticket->handlers->sortBy('id')->map(fn ($handler) => $handler->user)->filter()->reject(fn ($user) => (int) $user->id === (int) $lead->id))
+            ->map(fn ($user) => trim("{$user->first_name} {$user->last_name}"))
+            ->filter(fn (string $name) => $name !== '')
+            ->unique()
+            ->implode(', ');
+
+        return $names;
     }
 
     /**
