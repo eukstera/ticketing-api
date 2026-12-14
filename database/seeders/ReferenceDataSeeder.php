@@ -77,6 +77,9 @@ class ReferenceDataSeeder extends Seeder
             ['id' => 12, 'category' => 'Reassigned Date'],
             ['id' => 13, 'category' => 'On Hold Date'],
             ['id' => 14, 'category' => 'Resumed Date'],
+            ['id' => 15, 'category' => 'Help Requested Date'],
+            ['id' => 16, 'category' => 'Helper Joined Date'],
+            ['id' => 17, 'category' => 'Helper Removed Date'],
         ], ['category']);
 
         $this->seedTable('type_of_concern', [

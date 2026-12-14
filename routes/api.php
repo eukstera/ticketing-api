@@ -20,6 +20,8 @@ use App\Http\Controllers\DeletedTicketController;
 use App\Http\Controllers\FalseAlarmController;
 use App\Http\Controllers\FillBlankJobOrderController;
 use App\Http\Controllers\FollowUpFeedController;
+use App\Http\Controllers\HelpEventController;
+use App\Http\Controllers\HelpRequestController;
 use App\Http\Controllers\HoldTicketController;
 use App\Http\Controllers\JobOrderController;
 use App\Http\Controllers\LookupController;
@@ -33,6 +35,7 @@ use App\Http\Controllers\ReopenController;
 use App\Http\Controllers\ReportSignatoryController;
 use App\Http\Controllers\ResumeTicketController;
 use App\Http\Controllers\RingtoneController;
+use App\Http\Controllers\TicketBuddyController;
 use App\Http\Controllers\TicketConfirmationController;
 use App\Http\Controllers\TicketingController;
 use App\Http\Controllers\TicketMessageController;
@@ -146,6 +149,15 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // follow-up alarm feed (must precede /tickets/{ticket})
     Route::get('/tickets/follow-ups', [FollowUpFeedController::class, 'index']);
+
+    // buddy system: help requests, buddies and the help alarm feed
+    Route::get('/help-events', [HelpEventController::class, 'index']);
+    Route::get('/help-requests/open', [HelpRequestController::class, 'open']);
+    Route::post('/help-requests/{rid}/accept', [HelpRequestController::class, 'accept'])->where('rid', '[0-9]+');
+    Route::post('/tickets/{ticket}/help-requests', [HelpRequestController::class, 'store'])->where('ticket', '[0-9]+');
+    Route::delete('/tickets/{ticket}/help-requests/{rid}', [HelpRequestController::class, 'destroy'])->where(['ticket' => '[0-9]+', 'rid' => '[0-9]+']);
+    Route::post('/tickets/{ticket}/buddies', [TicketBuddyController::class, 'store'])->where('ticket', '[0-9]+');
+    Route::delete('/tickets/{ticket}/buddies/{user_id}', [TicketBuddyController::class, 'destroy'])->where(['ticket' => '[0-9]+', 'user_id' => '[0-9]+']);
 
     // requester chat, staff side
     Route::get('/tickets/{ticket}/messages', [TicketMessageController::class, 'index']);

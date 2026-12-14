@@ -6,6 +6,7 @@ use App\Models\Ticket;
 use App\Models\TicketDateActivity;
 use App\Models\User;
 use App\Services\TicketChat;
+use App\Services\TicketHandlers;
 use App\Services\TicketHold;
 use App\Services\TicketMeasures;
 use Illuminate\Http\Request;
@@ -35,6 +36,8 @@ class TicketDetailResource extends JsonResource
         'confirmation.completedBy',
         'confirmation.survey',
         'confirmation.mailLogs',
+        'handlers.user',
+        'openHelpRequest.requester',
     ];
 
     /**
@@ -69,7 +72,11 @@ class TicketDetailResource extends JsonResource
             'messages_count' => $this->messages()->count(),
             'can_hold' => app(TicketHold::class)->canHold($request->user(), $this->resource, $this->ticketStatus->label),
             'can_resume' => app(TicketHold::class)->canResume($request->user(), $this->resource, $this->ticketStatus->label),
+            'can_complete' => app(TicketHandlers::class)->canComplete($request->user(), $this->resource, $this->ticketStatus->label),
+            'can_reply' => app(TicketHandlers::class)->canReply($request->user(), $this->resource, $this->ticketStatus->label),
             'hold' => $this->hold(),
+            'handlers' => app(TicketHandlers::class)->present($this->resource),
+            'open_help_request' => app(TicketHandlers::class)->presentOpenRequest($this->resource),
             'timeline' => $this->dateActivities
                 ->sortBy(fn (TicketDateActivity $activity) => [$activity->dateCategory?->category === 'Requested Date' ? 0 : 1, $activity->id])
                 ->values()

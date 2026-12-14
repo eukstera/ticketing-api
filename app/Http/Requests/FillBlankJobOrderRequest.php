@@ -2,18 +2,22 @@
 
 namespace App\Http\Requests;
 
+use App\Http\Requests\Concerns\ValidatesBuddyIds;
 use App\Models\TypeOfConcern;
 use Illuminate\Auth\Access\Response;
+use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
 
 /**
  * Validates filling in a printed blank job order. Only the member who printed it, or a Section Head,
- * may fill it in; handing it to someone else follows the assign rule.
+ * may fill it in; handing it to someone else or adding helpers (buddy_ids) follows the assign rule.
  */
 class FillBlankJobOrderRequest extends FormRequest
 {
+    use ValidatesBuddyIds;
+
     /**
      * Only the member who printed the form (its owner) and Section Heads fill it
      * in. Handing it to someone else follows the assign rule: Section Heads only.
@@ -33,7 +37,7 @@ class FillBlankJobOrderRequest extends FormRequest
             return Gate::inspect('assign', $ticket);
         }
 
-        return $response;
+        return $this->buddyDenial() ?? $response;
     }
 
     /**
@@ -56,7 +60,24 @@ class FillBlankJobOrderRequest extends FormRequest
             'remarks' => ['required', 'string'],
             'priority' => ['required', 'integer', Rule::exists('priority', 'id')->where('status', true)->where('department_id', $department)],
             'assigned_user' => ['nullable', 'integer', Rule::exists('users', 'id')->where('status', true)->where('department_id', $department)],
+            ...$this->buddyRules($department),
         ];
+    }
+
+    public function withValidator(Validator $validator): void
+    {
+        $ticket = $this->route('ticket');
+        $owner = is_numeric($this->input('assigned_user')) ? (int) $this->input('assigned_user') : ($ticket->assigned_user ?? $this->user()->id);
+
+        $validator->after(fn (Validator $v) => $this->rejectLeadInBuddyIds($v, (int) $owner));
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return $this->buddyMessages();
     }
 
     protected function prepareForValidation(): void

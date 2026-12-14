@@ -9,6 +9,7 @@ use App\Models\Ticket;
 use App\Models\TicketConfirmation;
 use App\Models\TicketDateActivity;
 use App\Models\User;
+use App\Services\TicketHandlers;
 use App\Traits\ApiResponseTrait;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
@@ -18,7 +19,7 @@ use Illuminate\Support\Facades\DB;
  * middleware), finished tickets included. It moves tickets.assigned_user and the Assigned Date
  * activity; for a Pending Confirmation or Completed ticket it also moves the credit of the latest
  * completion (the Completed Date activity's user and the latest confirmation's completed_by), which
- * is what the Accomplishment Report and the dashboard read. Status, dates, link and emails stay as
+ * is what the Accomplishment Report and the dashboard read. The old lead stays as a buddy of the ticket. Status, dates, link and emails stay as
  * they are and no mail is sent. Each change adds a "Reassigned Date" activity as the audit trail.
  */
 class ReassignTicketController extends Controller
@@ -60,6 +61,9 @@ class ReassignTicketController extends Controller
             $new = User::findOrFail($userId);
 
             $locked->update(['assigned_user' => $userId]);
+
+            // The old lead stays on the ticket as a buddy; the new lead stops being one.
+            app(TicketHandlers::class)->demoteLead($locked, $old?->id, $userId, $request->user());
 
             TicketDateActivity::updateOrCreate(
                 ['ticket_id' => $locked->id, 'date_category_id' => DateCategory::where('category', 'Assigned Date')->value('id')],

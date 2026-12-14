@@ -38,6 +38,12 @@ class DateCategoryFactory extends Factory
 
     public const RESUMED = 'Resumed Date';
 
+    public const HELP_REQUESTED = 'Help Requested Date';
+
+    public const HELPER_JOINED = 'Helper Joined Date';
+
+    public const HELPER_REMOVED = 'Helper Removed Date';
+
     protected $model = DateCategory::class;
 
     /**

@@ -19,11 +19,15 @@ use App\Models\Status;
 use App\Models\Ticket;
 use App\Models\TicketDateActivity;
 use App\Models\TicketEngineering;
+use App\Models\TicketHandler;
 use App\Models\TicketIT;
 use App\Models\TypeOfConcern;
+use App\Models\User;
 use App\Services\CompletionConfirmationService;
 use App\Services\ConfirmationException;
+use App\Services\HandlerException;
 use App\Services\TicketChat;
+use App\Services\TicketHandlers;
 use App\Services\TicketListQuery;
 use App\Services\TicketNumberGenerator;
 use App\Traits\ApiResponseTrait;
@@ -114,10 +118,12 @@ class TicketingController extends Controller
                 'requestor' => null,
             ]);
 
+            app(TicketHandlers::class)->addInitialBuddies($ticket, $request->input('buddy_ids') ?? [], $request->user());
+
             return $ticket;
         });
 
-        return $this->success('Ticket saved', ['result' => ['ticket' => $ticket]], 201);
+        return $this->success('Ticket saved', ['result' => ['ticket' => app(TicketHandlers::class)->decorate($ticket)]], 201);
     }
 
     /**
@@ -414,38 +420,51 @@ class TicketingController extends Controller
             return $this->error('A ticket on hold cannot be assigned. Resume it first, or change the assigned personnel.', 409);
         }
 
-        $taken = DB::transaction(function () use ($request, $ticket) {
-            $userId = $request->validated('user_id');
+        $handlers = app(TicketHandlers::class);
 
-            // Two people taking the same ticket at once: the first one wins.
-            $locked = Ticket::query()->whereKey($ticket->id)->lockForUpdate()->firstOrFail();
+        try {
+            $taken = DB::transaction(function () use ($request, $ticket, $handlers) {
+                $userId = $request->validated('user_id');
 
-            if ($locked->assigned_user !== null && ! Gate::allows('admin')) {
-                return false;
-            }
+                // Two people taking the same ticket at once: the first one wins.
+                $locked = Ticket::query()->whereKey($ticket->id)->lockForUpdate()->firstOrFail();
 
-            // One Assigned activity per ticket: reassigning updates it.
-            TicketDateActivity::updateOrCreate(
-                [
-                    'ticket_id' => $ticket->id,
-                    'date_category_id' => DateCategory::where('category', 'Assigned Date')->value('id'),
-                ],
-                ['user_id' => $userId, 'status' => 1]
-            );
+                if ($locked->assigned_user !== null && ! Gate::allows('admin')) {
+                    return false;
+                }
 
-            $ticket->update([
-                'status_id' => Status::where('label', 'In-progress')->value('id'),
-                'assigned_user' => $userId,
-            ]);
+                // One Assigned activity per ticket: reassigning updates it.
+                TicketDateActivity::updateOrCreate(
+                    [
+                        'ticket_id' => $ticket->id,
+                        'date_category_id' => DateCategory::where('category', 'Assigned Date')->value('id'),
+                    ],
+                    ['user_id' => $userId, 'status' => 1]
+                );
 
-            return true;
-        });
+                $ticket->update([
+                    'status_id' => Status::where('label', 'In-progress')->value('id'),
+                    'assigned_user' => $userId,
+                ]);
+
+                // The new lead stops being a buddy; the helpers picked now join; the replaced lead stays as a buddy.
+                $handlers->demoteLead($ticket, null, (int) $userId);
+
+                $handlers->addInitialBuddies($ticket, $request->validated('buddy_ids') ?? [], $request->user());
+
+                $handlers->demoteLead($ticket, $locked->assigned_user !== null ? (int) $locked->assigned_user : null, (int) $userId, $request->user());
+
+                return true;
+            });
+        } catch (HandlerException $e) {
+            return $this->error($e->getMessage(), $e->status, $e->field !== null ? [$e->field => [$e->getMessage()]] : null);
+        }
 
         if (! $taken) {
             return $this->error('This ticket has already been taken.', 409);
         }
 
-        return $this->success('Ticket assigned successfully', ['result' => ['ticket' => $ticket->fresh()]]);
+        return $this->success('Ticket assigned successfully', ['result' => ['ticket' => $handlers->decorate($ticket->fresh())]]);
     }
 
     /**
@@ -559,35 +578,55 @@ class TicketingController extends Controller
         $todayCompleted = (clone $todayBase)->where('status.label', 'Completed')->count();
         $todayPercent = $todayTotal > 0 ? (int) round(($todayCompleted / $todayTotal) * 100) : 0;
 
-        $topPerformerRows = TicketDateActivity::join('date_categories', 'date_categories.id', 'ticket_date_activities.date_category_id')
-            ->join('users', 'users.id', 'ticket_date_activities.user_id')
+        // A ticket credits the person who completed it and every current buddy of it, once per person.
+        $completedPairs = TicketDateActivity::join('date_categories', 'date_categories.id', 'ticket_date_activities.date_category_id')
             ->join('tickets', 'tickets.id', 'ticket_date_activities.ticket_id')
             ->where('tickets.department', $department)
             ->whereNull('tickets.deleted_at')
             ->where('date_categories.category', 'Completed Date')
             ->whereBetween('ticket_date_activities.created_at', [$start, $end])
-            ->selectRaw('users.id, users.first_name, users.last_name, count(distinct ticket_date_activities.ticket_id) as completed_count')
-            ->groupBy('users.id', 'users.first_name', 'users.last_name')
-            ->orderByDesc('completed_count')
-            ->limit(5)
+            ->select('ticket_date_activities.ticket_id', 'ticket_date_activities.user_id')
+            ->distinct()
             ->get()
-            ->values();
+            ->map(fn ($row) => [(int) $row->ticket_id, (int) $row->user_id]);
 
-        $inProgressCounts = Ticket::join('status', 'status.id', 'tickets.status_id')
-            ->where('tickets.department', $department)
-            ->whereIn('tickets.assigned_user', $topPerformerRows->pluck('id'))
-            ->where('status.label', 'In-progress')
-            ->selectRaw('tickets.assigned_user as user_id, COUNT(*) as total')
-            ->groupBy('tickets.assigned_user')
-            ->pluck('total', 'user_id');
+        $completedCredit = $completedPairs
+            ->merge(TicketHandler::query()
+                ->whereIn('ticket_id', $completedPairs->pluck(0)->unique()->values())
+                ->get(['ticket_id', 'user_id'])
+                ->map(fn ($row) => [(int) $row->ticket_id, (int) $row->user_id]))
+            ->unique(fn (array $pair) => $pair[0].':'.$pair[1])
+            ->countBy(fn (array $pair) => $pair[1])
+            ->sortKeys()
+            ->sortDesc()
+            ->take(5);
 
-        $topPerformers = $topPerformerRows->map(fn ($row, $index) => [
-            'rank' => $index + 1,
-            'user_id' => $row->id,
-            'name' => trim("{$row->first_name} {$row->last_name}"),
-            'in_progress' => (int) ($inProgressCounts[$row->id] ?? 0),
-            'completed' => (int) $row->completed_count,
-        ]);
+        $names = User::query()->whereIn('id', $completedCredit->keys())->get(['id', 'first_name', 'last_name'])->keyBy('id');
+
+        $inProgressStatusId = Status::where('label', 'In-progress')->value('id');
+        $inProgressCounts = Ticket::query()
+            ->where('department', $department)
+            ->where('status_id', $inProgressStatusId)
+            ->whereNotNull('assigned_user')
+            ->get(['id', 'assigned_user'])
+            ->map(fn (Ticket $ticket) => [(int) $ticket->id, (int) $ticket->assigned_user])
+            ->merge(TicketHandler::query()
+                ->whereIn('ticket_id', Ticket::query()->where('department', $department)->where('status_id', $inProgressStatusId)->select('id'))
+                ->get(['ticket_id', 'user_id'])
+                ->map(fn ($row) => [(int) $row->ticket_id, (int) $row->user_id]))
+            ->unique(fn (array $pair) => $pair[0].':'.$pair[1])
+            ->countBy(fn (array $pair) => $pair[1]);
+
+        $topPerformers = $completedCredit->keys()
+            ->filter(fn ($userId) => $names->has($userId))
+            ->values()
+            ->map(fn ($userId, $index) => [
+                'rank' => $index + 1,
+                'user_id' => (int) $userId,
+                'name' => trim($names[$userId]->first_name.' '.$names[$userId]->last_name),
+                'in_progress' => (int) ($inProgressCounts[$userId] ?? 0),
+                'completed' => (int) $completedCredit[$userId],
+            ]);
 
         return $this->success('Dashboard stats retrieved', [
             'result' => [

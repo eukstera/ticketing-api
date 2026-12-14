@@ -10,6 +10,7 @@ use App\Models\Ticket;
 use App\Models\TicketDateActivity;
 use App\Models\TicketIT;
 use App\Models\TypeOfConcern;
+use App\Services\TicketHandlers;
 use App\Traits\ApiResponseTrait;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Carbon;
@@ -100,6 +101,8 @@ class FillBlankJobOrderController extends Controller
                 'requester_email' => $request->input('requestor_email'),
             ]);
 
+            app(TicketHandlers::class)->addInitialBuddies($locked, $request->validated('buddy_ids') ?? [], $user);
+
             return null;
         });
 
@@ -107,6 +110,6 @@ class FillBlankJobOrderController extends Controller
             return $this->error($conflict, 409);
         }
 
-        return $this->success('Blank job order filled in', ['result' => ['ticket' => $ticket->fresh()]]);
+        return $this->success('Blank job order filled in', ['result' => ['ticket' => app(TicketHandlers::class)->decorate($ticket->fresh())]]);
     }
 }

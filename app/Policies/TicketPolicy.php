@@ -5,6 +5,7 @@ namespace App\Policies;
 use App\Models\Ticket;
 use App\Models\TicketDateActivity;
 use App\Models\User;
+use App\Services\TicketHandlers;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Support\Facades\Gate;
 
@@ -25,12 +26,22 @@ class TicketPolicy
     private const ENCODER_BLOCKED = ['assign', 'take', 'markFalseAlarm', 'complete', 'reopen', 'closeOnBehalf', 'resendConfirmation', 'comment', 'fillBlank', 'voidBlank', 'hold', 'resume', 'replyMessage'];
 
     /**
-     * Administrators pass every ticket ability except completing: only the
-     * member who took a ticket completes it.
+     * The abilities a buddy has on a ticket even when they are a read-only Section Secretary: working the
+     * ticket with the lead (hold, resume, complete) and talking about it (comment, reply to the requester).
+     *
+     * @var list<string>
      */
-    public function before(User $user, string $ability): Response|bool|null
+    private const BUDDY_ABILITIES = ['complete', 'hold', 'resume', 'comment', 'replyMessage'];
+
+    /**
+     * Administrators pass every ticket ability except completing: only the lead or a buddy of a ticket
+     * completes it.
+     */
+    public function before(User $user, string $ability, mixed $ticket = null): Response|bool|null
     {
-        if ($user->isEncoder() && in_array($ability, self::ENCODER_BLOCKED, true)) {
+        $buddyOfThis = $ticket instanceof Ticket && in_array($ability, self::BUDDY_ABILITIES, true) && app(TicketHandlers::class)->isBuddy($user, $ticket);
+
+        if ($user->isEncoder() && in_array($ability, self::ENCODER_BLOCKED, true) && ! $buddyOfThis) {
             return Response::deny(self::ENCODER_MESSAGE);
         }
 
@@ -131,29 +142,29 @@ class TicketPolicy
     public function complete(User $user, Ticket $ticket): Response
     {
         return $this->allowIf(
-            $this->isAssignee($user, $ticket),
+            $this->isHandler($user, $ticket),
             'Only the member who took this ticket can complete it.'
         );
     }
 
     /**
-     * Section Heads pass in before(); otherwise only the member who took the ticket puts it on hold.
+     * Section Heads pass in before(); otherwise the member who took the ticket or a buddy puts it on hold.
      */
     public function hold(User $user, Ticket $ticket): Response
     {
         return $this->allowIf(
-            $this->isAssignee($user, $ticket),
+            $this->isHandler($user, $ticket),
             'Only the member who took this ticket or a Section Head can put it on hold.'
         );
     }
 
     /**
-     * Section Heads pass in before(); otherwise only the member who took the ticket resumes it.
+     * Section Heads pass in before(); otherwise the member who took the ticket or a buddy resumes it.
      */
     public function resume(User $user, Ticket $ticket): Response
     {
         return $this->allowIf(
-            $this->isAssignee($user, $ticket),
+            $this->isHandler($user, $ticket),
             'Only the member who took this ticket or a Section Head can resume it.'
         );
     }
@@ -196,6 +207,14 @@ class TicketPolicy
     private function isAssignee(User $user, Ticket $ticket): bool
     {
         return $ticket->assigned_user !== null && (int) $ticket->assigned_user === (int) $user->id;
+    }
+
+    /**
+     * The lead or a buddy: whoever works the ticket.
+     */
+    private function isHandler(User $user, Ticket $ticket): bool
+    {
+        return app(TicketHandlers::class)->isHandler($user, $ticket);
     }
 
     private function isRequester(User $user, Ticket $ticket): bool

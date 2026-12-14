@@ -2,10 +2,12 @@
 
 namespace App\Models;
 
+use App\Services\TicketHandlers;
 use App\Services\WorkingCalendar;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -33,6 +35,18 @@ class Ticket extends Model
         'department',
         'status',
     ];
+
+    protected static function booted(): void
+    {
+        // A ticket that stops being worked on (done, false alarm, reopened, deleted) calls off its open help requests.
+        static::updated(function (Ticket $ticket) {
+            if ($ticket->wasChanged('status_id') && ! in_array(Status::query()->whereKey($ticket->status_id)->value('label'), TicketHandlers::HELPABLE, true)) {
+                app(TicketHandlers::class)->cancelOpenRequests($ticket);
+            }
+        });
+
+        static::deleted(fn (Ticket $ticket) => app(TicketHandlers::class)->cancelOpenRequests($ticket));
+    }
 
     /**
      * @return array<string, string>
@@ -159,6 +173,31 @@ class Ticket extends Model
     public function comments()
     {
         return $this->hasMany(Comment::class);
+    }
+
+    /**
+     * The buddy rows (ticket_handlers); the lead is tickets.assigned_user and is not in them.
+     */
+    public function handlers(): HasMany
+    {
+        return $this->hasMany(TicketHandler::class);
+    }
+
+    public function buddies(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'ticket_handlers', 'ticket_id', 'user_id')
+            ->withPivot(['added_via', 'added_by', 'help_request_id'])
+            ->withTimestamps();
+    }
+
+    public function helpRequests(): HasMany
+    {
+        return $this->hasMany(HelpRequest::class);
+    }
+
+    public function openHelpRequest(): HasOne
+    {
+        return $this->hasOne(HelpRequest::class)->where('status', HelpRequest::OPEN)->latestOfMany();
     }
 
     public function messages(): HasMany

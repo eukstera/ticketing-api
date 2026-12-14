@@ -59,6 +59,13 @@ return [
 
     'chat_message_max' => 1000,
 
+    /*
+    | Buddy system: the most buddies (helpers beside the lead) a ticket may have. Demoting a replaced lead
+    | to a buddy is not counted against it.
+    */
+
+    'max_buddies' => 5,
+
     'mail_max_attempts' => 5,
 
     'mail_retry_minutes' => [5, 15, 30, 60],

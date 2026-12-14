@@ -4,10 +4,12 @@ namespace App\Services;
 
 use App\Http\Requests\TicketListRequest;
 use App\Models\DateCategory;
+use App\Models\HelpRequest;
 use App\Models\Priority;
 use App\Models\Status;
 use App\Models\Ticket;
 use App\Models\TicketDateActivity;
+use App\Models\TicketHandler;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -36,6 +38,10 @@ class TicketListQuery
         $tickets = $rows
             ->with(['dateActivities.dateCategory', 'dateActivities.user', 'requestedActivity', 'assignedActivity', 'completedActivity', 'falseAlarmActivity', 'reopenedActivity', 'voidActivity', 'devices'])
             ->withCount(['comments', 'messages'])
+            ->withExists([
+                'handlers as is_buddy' => fn ($q) => $q->where('user_id', $request->user()->id),
+                'helpRequests as open_help_request' => fn ($q) => $q->where('status', HelpRequest::OPEN),
+            ])
             ->withExists(['messages as follow_up_pending' => fn ($q) => $q->where('is_follow_up', true)->whereNull('answered_at')])
             ->paginate($request->integer('per_page', 10))
             ->withQueryString();
@@ -46,6 +52,13 @@ class TicketListQuery
         $measures = app(TicketMeasures::class);
 
         $tickets->getCollection()->each(function (Ticket $ticket) use ($user, $hold, $measures) {
+            // The buddy flag was read for the signed-in user; the policy reads it for them too.
+            $ticket->setAttribute('buddy_for', $user->id);
+            $ticket->setAttribute('is_buddy', (bool) $ticket->is_buddy);
+            $ticket->setAttribute('is_lead', $ticket->assigned_user !== null && (int) $ticket->assigned_user === (int) $user->id);
+            $ticket->setAttribute('can_complete', app(TicketHandlers::class)->canComplete($user, $ticket, (string) $ticket->status));
+            $ticket->setAttribute('open_help_request', (bool) $ticket->open_help_request);
+
             $ticket->setAttribute('follow_up_pending', (bool) $ticket->follow_up_pending && app(TicketChat::class)->isOpen((string) $ticket->status));
 
             foreach ($measures->for($ticket, (string) $ticket->status, (int) $ticket->priority_sla) as $key => $value) {
@@ -86,10 +99,10 @@ class TicketListQuery
                     ->join('nature_of_work', 'nature_of_work.id', 'tickets_engineering.nature_of_work'),
             )
             ->where('tickets.department', $departmentId)
-            ->when($userId, fn (Builder $q) => $q->whereIn(
+            ->when($userId, fn (Builder $q) => $q->where(fn (Builder $mine) => $mine->whereIn(
                 'tickets.id',
                 TicketDateActivity::select('ticket_id')->whereIn('date_category_id', [1, 2])->where('user_id', $userId)
-            ));
+            )->orWhereIn('tickets.id', TicketHandler::select('ticket_id')->where('user_id', $userId))));
     }
 
     private function applySelect(Builder $query, int $departmentId): void
@@ -192,6 +205,8 @@ class TicketListQuery
             })
             ->when($request->boolean('follow_up'), fn (Builder $q) => $q->whereNotIn('tickets.status_id', Status::whereIn('label', TicketChat::CLOSED_STATUSES)->pluck('id')->all())->whereExists(fn ($s) => $s->selectRaw('1')->from('ticket_messages')
                 ->whereColumn('ticket_messages.ticket_id', 'tickets.id')->where('ticket_messages.is_follow_up', true)->whereNull('ticket_messages.answered_at')))
+            ->when($request->boolean('help_needed'), fn (Builder $q) => $q->whereExists(fn ($s) => $s->selectRaw('1')->from('help_requests')
+                ->whereColumn('help_requests.ticket_id', 'tickets.id')->where('help_requests.status', HelpRequest::OPEN)))
             ->when($request->boolean('take_late'), fn (Builder $q) => $q->whereIn('tickets.id', $this->lateTakeIds($departmentId)))
             ->when($request->filled('date_from'), fn (Builder $q) => $q->where('req.created_at', '>=', Carbon::parse($request->input('date_from'))->startOfDay()))
             ->when($request->filled('date_to'), fn (Builder $q) => $q->where('req.created_at', '<=', Carbon::parse($request->input('date_to'))->endOfDay()));

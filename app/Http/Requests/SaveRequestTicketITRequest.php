@@ -2,16 +2,20 @@
 
 namespace App\Http\Requests;
 
+use App\Http\Requests\Concerns\ValidatesBuddyIds;
 use App\Models\TypeOfConcern;
+use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 /**
  * Validates the staff "request ticket" form for IT: the same fields as the public form plus the
- * technician it is assigned to.
+ * technician it is assigned to and, optionally, up to five helpers (buddy_ids).
  */
 class SaveRequestTicketITRequest extends FormRequest
 {
+    use ValidatesBuddyIds;
+
     public function authorize(): bool
     {
         return true;
@@ -48,6 +52,20 @@ class SaveRequestTicketITRequest extends FormRequest
             'priority' => ['required', 'integer', Rule::exists('priority', 'id')->where('status', true)],
             'requestor' => ['required', 'string'],
             'requestor_email' => ['nullable', 'email', 'max:255'],
+            ...$this->buddyRules((int) $this->input('service_department')),
         ];
+    }
+
+    public function withValidator(Validator $validator): void
+    {
+        $validator->after(fn (Validator $v) => $this->rejectLeadInBuddyIds($v, is_numeric($this->input('assigned_user')) ? (int) $this->input('assigned_user') : null));
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return $this->buddyMessages();
     }
 }

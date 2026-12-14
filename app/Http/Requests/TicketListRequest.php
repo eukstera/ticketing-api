@@ -31,6 +31,7 @@ class TicketListRequest extends FormRequest
             'date_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:date_from'],
             'take_late' => ['nullable', 'boolean'],
             'follow_up' => ['nullable', 'boolean'],
+            'help_needed' => ['nullable', 'boolean'],
             'page' => ['nullable', 'integer', 'min:1'],
             'per_page' => ['nullable', 'integer', 'between:1,100'],
             'sort' => ['nullable', Rule::in(['requested_at', 'ticket_number', 'priority', 'status'])],

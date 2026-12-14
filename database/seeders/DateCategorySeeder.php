@@ -27,6 +27,9 @@ class DateCategorySeeder extends Seeder
             ['category' => 'Reassigned Date', 'created_at' => $now, 'updated_at' => $now],
             ['category' => 'On Hold Date', 'created_at' => $now, 'updated_at' => $now],
             ['category' => 'Resumed Date', 'created_at' => $now, 'updated_at' => $now],
+            ['category' => 'Help Requested Date', 'created_at' => $now, 'updated_at' => $now],
+            ['category' => 'Helper Joined Date', 'created_at' => $now, 'updated_at' => $now],
+            ['category' => 'Helper Removed Date', 'created_at' => $now, 'updated_at' => $now],
         ];
 
         DateCategory::insert($data);

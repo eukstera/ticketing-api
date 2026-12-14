@@ -94,6 +94,8 @@ class FollowUpFeedController extends Controller
             ->whereNotIn('tickets.status_id', $closed)
             ->where(function (Builder $q) use ($user) {
                 $q->where('tickets.assigned_user', $user->id)
+                    ->orWhereExists(fn (Builder $h) => $h->selectRaw('1')->from('ticket_handlers')
+                        ->whereColumn('ticket_handlers.ticket_id', 'tickets.id')->where('ticket_handlers.user_id', $user->id))
                     ->when($user->department_id !== null, fn (Builder $w) => $w->orWhere(fn (Builder $u) => $u
                         ->whereNull('tickets.assigned_user')
                         ->where('tickets.department', $user->department_id)));

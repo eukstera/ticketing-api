@@ -82,6 +82,9 @@ class ReopenController extends Controller
 
             $locked->update(['status_id' => $openId, 'assigned_user' => null]);
 
+            // Back to untaken: the buddies of the earlier work go too (their history stays on the timeline).
+            $locked->handlers()->delete();
+
             return $activity;
         });
 
