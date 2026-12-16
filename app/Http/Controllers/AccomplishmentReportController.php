@@ -14,6 +14,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
 use PhpOffice\PhpWord\IOFactory;
 use PhpOffice\PhpWord\PhpWord;
+use PhpOffice\PhpWord\Settings;
 use PhpOffice\PhpWord\SimpleType\Jc;
 use Throwable;
 
@@ -66,6 +67,10 @@ class AccomplishmentReportController extends Controller
         }
 
         // ---- 3. Build the document ----
+        // PhpWord writes text into the XML as it is unless escaping is on: one "&" or "<" in an action
+        // taken or a requester name made the .docx unreadable for Word.
+        Settings::setOutputEscapingEnabled(true);
+
         $phpWord = new PhpWord;
 
         $phpWord->setDefaultFontName('Arial');
@@ -172,10 +177,10 @@ class AccomplishmentReportController extends Controller
 
                 foreach ($dayComments as $entry) {
                     $prefix = 'J.O.#'.$entry['ticket_number'].' – ';
-                    $requestedBy = $entry['requestor'] ? '. Requested by '.$entry['requestor'].'.' : '.';
+                    $requestedBy = $entry['requestor'] ? '. Requested by '.$this->xmlSafe($entry['requestor']).'.' : '.';
 
                     $body->addText(
-                        $num.'. '.$prefix.rtrim($entry['text'], ". \t\n\r").$requestedBy,
+                        $num.'. '.$prefix.rtrim($this->xmlSafe($entry['text']), ". \t\n\r").$requestedBy,
                         [],
                         $indent
                     );
@@ -213,15 +218,15 @@ class AccomplishmentReportController extends Controller
 
         $sigCell->addText('Prepared by:', ['bold' => true], $sigLeft);
         $sigCell->addTextBreak(2);
-        $sigCell->addText($preparedByName, ['bold' => true, 'underline' => 'single'], $sigLeft);
-        $sigCell->addText($preparedByPosition, [], $sigLeft);
+        $sigCell->addText($this->xmlSafe($preparedByName), ['bold' => true, 'underline' => 'single'], $sigLeft);
+        $sigCell->addText($this->xmlSafe($preparedByPosition), [], $sigLeft);
 
         $sigCell->addTextBreak(4);
 
         $sigCell->addText('Approved by:', ['bold' => true], $sigLeft);
         $sigCell->addTextBreak(2);
-        $sigCell->addText($approvedByName, ['bold' => true, 'underline' => 'single'], $sigLeft);
-        $sigCell->addText($approvedByPosition, [], $sigLeft);
+        $sigCell->addText($this->xmlSafe($approvedByName), ['bold' => true, 'underline' => 'single'], $sigLeft);
+        $sigCell->addText($this->xmlSafe($approvedByPosition), [], $sigLeft);
 
         $sameMonth = $dateFrom->format('Y-m') === $dateTo->format('Y-m');
 
@@ -351,5 +356,14 @@ class AccomplishmentReportController extends Controller
         }
 
         return $from->format('F j, Y').' - '.$to->format('F j, Y');
+    }
+
+    /**
+     * Removes the control characters XML cannot hold at all (escaping does not help for them), for example a
+     * vertical tab pasted into the completion notes.
+     */
+    private function xmlSafe(string $text): string
+    {
+        return (string) preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F]/u', '', $text);
     }
 }

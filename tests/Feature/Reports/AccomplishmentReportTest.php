@@ -216,6 +216,18 @@ class AccomplishmentReportTest extends ApiTestCase
         $this->assertStringNotContainsString('Working on it', $text);
     }
 
+    public function test_ampersands_angle_brackets_and_control_characters_keep_the_file_readable(): void
+    {
+        $user = $this->actingAsUser($this->itUser());
+        $confirmation = $this->completion($user, "Replaced cable & reset the <LAN> port\x0B", '2026-05-03 09:00:00');
+        TicketDateActivity::query()->where('ticket_id', $confirmation->ticket_id)->where('date_category_id', 1)->update(['requestor' => 'Reyes, Jr. & Co.']);
+
+        $text = $this->reportText();
+
+        $this->assertStringContainsString('Replaced cable & reset the <LAN> port', $text);
+        $this->assertStringContainsString('Requested by Reyes, Jr. & Co.', $text);
+    }
+
     private function reportText(array $extra = []): string
     {
         return $this->docxText(
@@ -331,6 +343,10 @@ class AccomplishmentReportTest extends ApiTestCase
         $this->assertTrue($zip->open($path) === true, 'Generated report is not a valid .docx');
         $xml = (string) $zip->getFromName('word/document.xml');
         $zip->close();
+
+        // Word refuses a file whose XML is not well-formed, so every report test checks it.
+        $doc = new \DOMDocument;
+        $this->assertTrue(@$doc->loadXML($xml), 'word/document.xml is not well-formed XML');
 
         return html_entity_decode(strip_tags($xml));
     }
